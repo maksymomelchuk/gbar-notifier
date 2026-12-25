@@ -5,7 +5,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { kyivDate, kyivInstant } from './dates';
+import { kyivDate, kyivInstant, kyivTime } from './dates';
 import { previewClock, previewSchedule } from './preview-data';
 import { widgetData } from './schedule';
 import { createAppServer, listFiles, send, sendFile, sendJson, Handler } from './server';
@@ -22,16 +22,11 @@ const page: Handler = (_req, res) => {
   send(res, 200, 'text/html; charset=utf-8', html.replace('<!-- preview -->', extra));
 };
 
-function kyivNow(): { date: string; time: string } {
-  const time = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Kyiv', hour: '2-digit', minute: '2-digit' });
-  return { date: kyivDate(), time: time.format(new Date()) };
-}
-
 function madeUp(url: URL): { schedule: Schedule; now: Date; date: string } {
-  const { date, time } = kyivNow();
+  const date = kyivDate();
   const state = url.searchParams.get('state') ?? '';
   const at = url.searchParams.get('at') ?? '';
-  const clock = previewClock(/^([01]\d|2[0-3]):[0-5]\d$/.test(at) ? at : time);
+  const clock = previewClock(/^([01]\d|2[0-3]):[0-5]\d$/.test(at) ? at : kyivTime());
   const now = kyivInstant(date, state === 'done' ? '21:40' : clock.time);
   return { schedule: previewSchedule(state, date, now, clock.shift), now, date };
 }

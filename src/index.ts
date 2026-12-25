@@ -260,8 +260,6 @@ async function poll(isRetry: boolean = false): Promise<BookingsByDate | undefine
       consecutiveErrors++;
       const refreshed = await refreshCookies();
       if (refreshed) {
-        sessionExpiredNotified = false;
-        consecutiveErrors = 0;
         console.log('Retrying poll with fresh cookies...');
         return poll(true);
       }

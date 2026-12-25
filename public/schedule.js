@@ -1,7 +1,7 @@
 // The schedule screen: a row of 8 days on top and one day below, swiped left and right.
 import {
   h, icon, tag, kyiv, daysBetween, dayAndMonth, weekday, weekdayShort, capital, dayName, countLabel, active, age,
-  placed, focusOf, utc,
+  placed, focusOf, utc, minutes,
 } from './kit.js';
 import { dayPage } from './day.js';
 
@@ -33,20 +33,19 @@ function followTarget() {
   // The booking may have moved to another day since the notification.
   const byId = day => day.bookings.find(b => b.id === target.bookingId);
   const day = days.find(byId) ?? days.find(d => d.date === target.date);
-  shown.goTo(day?.date ?? today, day && byId(day), true);
+  shown.view.goTo(day?.date ?? today, day && byId(day), true);
 }
 
-export function buildView(schedule, status, now) {
+function buildView(schedule, status, now) {
   const { date: today, time } = kyiv(now);
   // A saved schedule may start on an earlier day.
   const days = schedule.days.filter(day => day.date >= today);
   if (days[0]?.date !== today) return;
 
   const focus = focusOf(days[0], time);
-  const clockNow = Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
   return {
     now, today, time, days, status, focus,
-    past: new Set(placed(days[0]).filter(i => i.to <= clockNow).map(i => i.booking)),
+    past: new Set(placed(days[0]).filter(i => i.to <= minutes(time)).map(i => i.booking)),
     updatedAt: new Date(schedule.updatedAt),
   };
 }
@@ -58,37 +57,35 @@ export function buildView(schedule, status, now) {
  */
 export function showSchedule(root, { schedule, status, offset = 0, onSettings, onNoData }) {
   clearInterval(timer);
-  let minute;
 
-  const draw = quiet => {
+  const draw = () => {
     const view = buildView(schedule, status, new Date(Date.now() + offset));
     if (!view) return onNoData();
-    minute = view.time;
     const key = JSON.stringify([view.days, view.time, freshnessText(view)]);
     // Nothing new to see: leave the screen and its opening animation alone.
-    if (key !== shown.key || !shown.shell.isConnected) shown = { ...render(root, view, onSettings, quiet), view, key };
+    if (key !== shown.key || !shown.shell.isConnected) shown = { shell: render(root, view, onSettings), view, key };
     followTarget();
     // Answered: a target left behind would pull the screen away much later.
     if (status === 'fresh' || status === 'offline') target = undefined;
   };
 
-  draw(false);
+  draw();
   timer = setInterval(() => {
     const shell = root.querySelector('.shell');
     if (!shell) return clearInterval(timer);
     if (shell.dataset.moving || document.hidden || document.querySelector('dialog[open]')) return;
-    if (kyiv(new Date(Date.now() + offset)).time !== minute) draw(true);
+    if (kyiv(new Date(Date.now() + offset)).time !== shown.view.time) draw();
   }, 5000);
 }
 
-function render(root, view, onSettings, quiet) {
+function render(root, view, onSettings) {
   const { days, today } = view;
   if (!days.some(day => day.date === selectedDate)) selectedDate = today;
 
   const known = seen;
   seen = new Set(days.flatMap(day => day.bookings.filter(b => b.change).map(b => signature(b, day.date))));
   view.arrived = (booking, date) =>
-    Boolean(known && !quiet && booking.change && !known.has(signature(booking, date)));
+    Boolean(known && booking.change && !known.has(signature(booking, date)));
 
   const old = root.querySelector('.shell');
   const scrolled = new Map([...(old?.querySelectorAll('.page') ?? [])].map(p => [p.dataset.date, p.scrollTop]));
@@ -97,13 +94,13 @@ function render(root, view, onSettings, quiet) {
   const title = h('h1', {});
   const subtitle = h('p', {});
   const back = h('button', { class: 'to-today', onclick: () => goTo(today) }, 'Сьогодні');
-  const strip = changesStrip(view, goTo);
   view.goTo = goTo;
-  const picker = h('nav', { class: 'days', 'aria-label': 'Дні' }, h('i', { class: 'thumb' }), days.map(day => dayButton(day, view, goTo)));
+  const strip = changesStrip(view);
+  const picker = h('nav', { class: 'days', 'aria-label': 'Дні' }, h('i', { class: 'thumb' }), days.map(day => dayButton(day, view)));
   const flow = h('div', { class: 'flow' }, days.map(day =>
     h('section', { class: 'page', 'data-date': day.date, 'aria-label': dayName(day.date, today) }, dayPage(day, view))));
 
-  const shell = h('div', { class: `shell${old || quiet ? ' quiet' : ''}` },
+  const shell = h('div', { class: `shell${old ? ' redrawn' : ''}` },
     h('header', { class: 'top' },
       h('div', { class: 'grow' }, title, subtitle),
       back,
@@ -173,7 +170,7 @@ function render(root, view, onSettings, quiet) {
     const arrived = strip.querySelector('.arrived');
     strip.scrollLeft = arrived ? arrived.offsetLeft - strip.offsetLeft - 20 : stripLeft ?? 0;
   }
-  return { shell, goTo };
+  return shell;
 }
 
 /** Layout position inside `scroller`; unlike getBoundingClientRect it ignores running animations. */
@@ -185,7 +182,6 @@ function topInside(scroller, el) {
 
 /** Scrolls as little as possible to show the whole booking, and stops at the edge of a booking. */
 function bringIntoView(scroller, el, behavior) {
-  if (!el) return;
   const top = topInside(scroller, el);
   const lowest = top + el.offsetHeight + 12 - scroller.clientHeight;
   const isVisible = top >= scroller.scrollTop && lowest <= scroller.scrollTop;
@@ -194,14 +190,14 @@ function bringIntoView(scroller, el, behavior) {
   scroller.scrollTo({ top: Math.min(edges.find(edge => edge >= lowest) ?? top, top - 8), behavior });
 }
 
-function dayButton(day, view, goTo) {
+function dayButton(day, view) {
   const count = active(day).length;
   const changed = day.bookings.some(b => b.change);
   return h('button', {
-    class: [day.date === view.today && 'today', changed && 'has-change', !count && 'free',
+    class: [day.date === view.today && 'today', changed && 'has-change',
       day.bookings.some(b => view.arrived(b, day.date)) && 'arrived'].filter(Boolean).join(' '),
     'aria-label': `${dayName(day.date, view.today)}, ${dayAndMonth(day.date)}, ${countLabel(count)}${changed ? ', є зміни' : ''}`,
-    onclick: () => goTo(day.date),
+    onclick: () => view.goTo(day.date),
   },
     h('small', {}, weekdayShort(day.date)),
     h('b', {}, String(utc(day.date).getUTCDate())),
@@ -226,11 +222,11 @@ function freshness(view) {
 }
 
 /** Every recent change, one tap away from its booking. */
-function changesStrip(view, goTo) {
+function changesStrip(view) {
   const changes = view.days.flatMap(day => day.bookings.filter(b => b.change).map(b => ({ b, date: day.date })));
   if (!changes.length) return;
   return h('div', { class: 'changes', role: 'group', 'aria-label': 'Останні зміни' }, changes.map(({ b, date }) =>
-    h('button', { class: `change${view.arrived(b, date) ? ' arrived' : ''}`, onclick: () => goTo(date, b) },
+    h('button', { class: `change${view.arrived(b, date) ? ' arrived' : ''}`, onclick: () => view.goTo(date, b) },
       tag(b.change.kind),
       h('span', {}, `${date === view.today ? '' : `${weekdayShort(date)} `}${b.start} ${b.client.split(' ')[0]}`))));
 }

@@ -61,8 +61,9 @@ const HARD_NAMES: Row[] = [
   ['17:30', '19:00', 'Нововерболозівськокриничанська', '', { kind: 'cancelled' }],
 ];
 
+const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
 const shifted = (time: string, by: number) => {
-  const min = Number(time.slice(0, 2)) * 60 + Number(time.slice(3)) + by;
+  const min = minutes(time) + by;
   return `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 };
 
@@ -76,8 +77,7 @@ const LATEST_CLOCK = 19 * 60 + 40;
  * those limits, and today's bookings move by up to three hours so that there is always a next client.
  */
 export function previewClock(realTime: string): { time: string; shift: number } {
-  const real = Number(realTime.slice(0, 2)) * 60 + Number(realTime.slice(3));
-  const clock = Math.min(LATEST_CLOCK, Math.max(EARLIEST_CLOCK, real));
+  const clock = Math.min(LATEST_CLOCK, Math.max(EARLIEST_CLOCK, minutes(realTime)));
   const shift = Math.round((clock - WRITTEN_FOR) / 30) * 30;
   return { time: shifted('00:00', clock), shift: Math.min(180, Math.max(-60, shift)) };
 }

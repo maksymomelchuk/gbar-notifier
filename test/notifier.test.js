@@ -322,6 +322,7 @@ describe('notifier', { concurrency: 8 }, () => {
     await box.poll(notifier, '2026-12-25T10:15:00Z', /Retrying poll[^]*Error:/);
     await box.poll(notifier, '2026-12-25T10:20:00Z', /Login backoff/);
     assert.equal(box.gbar.logins, 2);
+    assert.equal(box.telegram.to('maksym').filter(text => text.includes('Не вдалося увійти')).length, 1);
   });
 
   check('a data folder that cannot be written neither repeats messages nor stops polling', {}, async box => {

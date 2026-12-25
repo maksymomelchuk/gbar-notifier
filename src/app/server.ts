@@ -40,7 +40,6 @@ export function sendJson(res: http.ServerResponse, status: number, body: unknown
 export function send(res: http.ServerResponse, status: number, type: string, body: string | Buffer): void {
   res.writeHead(status, {
     'Content-Type': type,
-    'Cache-Control': res.getHeader('Cache-Control') ?? 'no-cache',
     'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
@@ -53,6 +52,7 @@ export function createAppServer(routes: Record<string, Handler>): http.Server {
   const files = listFiles(PUBLIC_DIR);
 
   return http.createServer(async (req, res) => {
+    res.setHeader('Cache-Control', 'no-cache');
     try {
       const url = new URL(req.url ?? '/', 'http://app');
       // Client names must not stay in any cache.

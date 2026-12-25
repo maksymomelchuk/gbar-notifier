@@ -5,6 +5,7 @@ const { describe, it } = require('node:test');
 const fs = require('fs');
 const vm = require('vm');
 const { createBox, createPhone, until, sleep } = require('./support/box');
+const { kyivDate, kyivTime } = require('../dist/app/dates');
 
 const NOW = '2026-12-25T10:00:00Z';
 const booking = (id, rawDate, time = '10:00 - 11:30') => ({ id: String(id), date: rawDate, rawDate, time, client: `Клієнтка ${id}` });
@@ -360,8 +361,6 @@ describe('app', { concurrency: 8 }, () => {
   });
 });
 
-const kyivTime = date => date.toLocaleString('sv', { timeZone: 'Europe/Kyiv' }).slice(11, 16);
-
 /** Enough of Scriptable to run the widget and collect its texts. */
 async function runWidget(script, { family, now, files, answer }) {
   const texts = [];
@@ -399,8 +398,8 @@ async function runWidget(script, { family, now, files, answer }) {
     },
     DateFormatter: class {
       string(date) {
-        const text = date.toLocaleString('sv', { timeZone: 'Europe/Kyiv' });
-        return { 'yyyy-MM-dd': text.slice(0, 10), 'HH:mm': text.slice(11, 16) }[this.dateFormat] ?? `${text.slice(8, 10)} ${text.slice(11, 16)}`;
+        const [day, time] = [kyivDate(date), kyivTime(date)];
+        return { 'yyyy-MM-dd': day, 'HH:mm': time }[this.dateFormat] ?? `${day.slice(8)} ${time}`;
       }
     },
   });

@@ -60,7 +60,7 @@ export const dayAndMonth = date => `${utc(date).getUTCDate()} ${MONTHS[utc(date)
 export const weekday = date => DAYS[utc(date).getUTCDay()];
 export const weekdayShort = date => DAYS_SHORT[utc(date).getUTCDay()];
 export const capital = text => text[0].toUpperCase() + text.slice(1);
-const minutes = time => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+export const minutes = time => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
 
 export function dayName(date, today) {
   return ['Сьогодні', 'Завтра'][daysBetween(today, date)] ?? capital(weekday(date));
@@ -102,7 +102,7 @@ export function placed(day) {
 }
 
 /** "past", "current" or "next" for today's bookings, otherwise ''. */
-function timing(booking, view) {
+export function timing(booking, view) {
   const { current, next } = view.focus;
   // Without an end time nobody knows whether the client is still here.
   if (current?.together.includes(booking)) return booking.end ? 'current' : '';
@@ -140,20 +140,17 @@ export function headline(day, view) {
   const firstThen = following && placed({ bookings: active(following) });
   const then = following && { date: following.date, bookings: sameStart(firstThen, firstThen[0]) };
 
-  if (!list.length) return { kind: 'free', big: 'Вільний день', then };
+  if (!list.length) return { big: 'Вільний день', then };
   if (day.date !== view.today) {
-    const end = list.findLast(i => i.booking.end) && Math.max(...list.map(i => i.to));
     return {
-      kind: 'span',
       label: capital(countLabel(list.length)),
       time: list[0].booking.start,
-      until: end && list.every(i => i.booking.end) ? clock(end) : undefined,
+      until: list.every(i => i.booking.end) ? clock(Math.max(...list.map(i => i.to))) : undefined,
     };
   }
   const { current, next } = view.focus;
   if (next) {
     return {
-      kind: 'next',
       label: `Далі через ${duration(next.wait)}`,
       time: next.booking.start,
       name: names(next.together),
@@ -162,14 +159,14 @@ export function headline(day, view) {
   }
   if (current) {
     return {
-      kind: 'last',
+      isLast: true,
       label: current.together.length > 1 ? 'Останні записи сьогодні' : 'Останній запис сьогодні',
       time: endOf(current.together) ? `до ${endOf(current.together)}` : `з ${current.booking.start}`,
       name: names(current.together),
       then,
     };
   }
-  return { kind: 'done', big: 'На сьогодні все', then };
+  return { big: 'На сьогодні все', then };
 }
 
 /** After the last client the next question is tomorrow: one tap to that day. */
@@ -181,16 +178,6 @@ export function thenButton({ then }, view) {
 }
 
 const clock = min => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
-
-/** Attributes of a booking: its state, its place in the list, and an id to jump to. */
-export function bookingProps(booking, day, view) {
-  const kind = booking.change?.kind;
-  const when = day.date === view.today && kind !== 'cancelled' ? timing(booking, view) : '';
-  return {
-    class: ['booking', kind, when, view.arrived(booking, day.date) && 'arrived'].filter(Boolean).join(' '),
-    'data-booking': booking.id,
-  };
-}
 
 const CHANGE_ICONS = { new: 'spark', changed: 'swap', cancelled: 'cross' };
 

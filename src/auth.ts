@@ -91,9 +91,9 @@ export async function loginAndGetCookies(
     const message = error instanceof Error ? error.message : String(error);
     return { success: false, error: `Auth error: ${message}` };
   } finally {
-    clearTimeout(limit);
     if (browser) {
       await browser.close().catch(() => {});
     }
+    clearTimeout(limit);
   }
 }

@@ -17,20 +17,13 @@
   --bg: var(--blue);
   --text: #ffffff;
   --muted: #cdd5ff;
-  --accent: var(--pink);
-  --on-accent: var(--blue);
   --surface: #1a3ada;
   --field: #8fa1ff;
-  --soft: var(--pink);
-  --on-soft: var(--blue);
-  --link: var(--pink);
   --danger: #ffd3cc;
   --on-danger: #7a0f1d;
   --sheet: #0a2ad0;
   --art: #1a3ada;
   --art-slot: #3f5ae6;
-  --toast: #ffffff;
-  --on-toast: var(--blue);
 
   --dome: var(--pink);
   --ink: #0a1c8f;
@@ -40,8 +33,6 @@
   --on-next: #ffffff;
   --on-next-soft: #ffd3e8;
   --fill: #ffe0ef;
-  --selected: var(--pink);
-  --on-selected: var(--blue);
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -86,15 +77,14 @@ main {
     calc(env(safe-area-inset-left) + var(--side));
 }
 h1, h2 { font-family: var(--display); text-wrap: balance; }
-h1 { font-size: 30px; line-height: 1.12; letter-spacing: -0.02em; }
+h1 { line-height: 1.12; letter-spacing: -0.02em; }
 ul, ol { list-style: none; padding: 0; }
-s { text-decoration-thickness: 1.5px; }
 .grow { flex: 1; min-width: 0; }
 [hidden] { display: none !important; }
 
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; min-height: 44px; cursor: pointer; touch-action: manipulation; }
 button:active { opacity: 0.7; }
-:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+:focus-visible { outline: 3px solid var(--pink); outline-offset: 2px; }
 svg {
   width: 24px; height: 24px; flex: none;
   fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
@@ -113,14 +103,12 @@ svg {
   overflow: hidden;
 }
 .top { display: flex; align-items: center; gap: 4px; min-height: 52px; padding: 4px var(--side) 0; flex: none; }
-.top p:empty { display: none; }
 .icon-button { width: 44px; height: 44px; flex: none; display: grid; place-items: center; margin-right: -10px; }
 .to-today { padding: 0 6px; font-weight: 600; }
 
-.days { position: relative; display: grid; grid-template-columns: repeat(8, 1fr); margin: 4px 10px 8px; flex: none; }
-.days button { position: relative; display: grid; justify-items: center; align-content: center; min-height: 64px; line-height: 1.15; }
+.days { position: relative; display: grid; grid-template-columns: repeat(8, 1fr); margin: 4px 8px 6px; flex: none; }
+.days button { position: relative; display: grid; justify-items: center; align-content: center; min-height: 80px; line-height: 1.15; }
 .days small { font-size: 12px; }
-.days b { font-variant-numeric: tabular-nums; }
 .days .count { font-size: 12px; font-variant-numeric: tabular-nums; }
 .thumb { position: absolute; left: 0; top: 0; width: 12.5%; height: 100%; transform: translateX(calc(var(--at) * 100%)); }
 
@@ -133,11 +121,11 @@ svg {
 }
 .changes::-webkit-scrollbar { display: none; }
 .change { display: grid; gap: 3px; flex: 1 0 auto; padding: 8px 12px; border-radius: 18px; font-size: 15px; font-weight: 600; text-align: left; white-space: nowrap; }
-.change .tag { padding: 0; background: none !important; box-shadow: none !important; color: inherit; }
+.change .tag { padding: 0; color: var(--pink); }
 .then { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px 16px 15px 20px; border-radius: 26px; text-align: left; }
 .then span { flex: 1; }
 .then :is(small, b) { display: block; font-size: 15px; }
-.then b { font-size: 21px; line-height: 1.25; }
+.then b { line-height: 1.25; }
 
 .tag {
   display: inline-flex; align-items: center; gap: 4px;
@@ -160,7 +148,7 @@ svg {
 }
 .page::-webkit-scrollbar { display: none; }
 
-.time, .booking b { font-variant-numeric: tabular-nums; }
+.booking .time { font-variant-numeric: tabular-nums; }
 .booking strong { overflow-wrap: break-word; }
 .cancelled strong { text-decoration: line-through; text-decoration-thickness: 1.5px; }
 
@@ -169,7 +157,6 @@ svg {
 .step { display: flex; flex-direction: column; gap: 14px; padding-top: 28px; }
 .step p, .step li span { color: var(--muted); }
 .step.center { min-height: 70dvh; justify-content: center; }
-.logo { width: 84px; height: 84px; border-radius: 20px; }
 .step label { font-weight: 600; margin-top: 8px; }
 input {
   font: inherit; color: inherit; width: 100%; height: 56px; padding: 0 18px; margin-top: -6px;
@@ -180,19 +167,19 @@ input {
 .error:empty { display: none; }
 .primary {
   width: 100%; min-height: 56px; margin-top: 6px; border-radius: 28px;
-  background: var(--accent); color: var(--on-accent); font-weight: 650;
+  background: var(--pink); color: var(--blue); font-weight: 650;
 }
 .primary.danger { background: var(--danger); color: var(--on-danger); }
 .primary:disabled { opacity: 0.6; }
-.quiet:is(button) { width: 100%; min-height: 50px; color: var(--link); font-weight: 600; }
-.badge { width: 48px; height: 48px; flex: none; display: grid; place-items: center; border-radius: 16px; background: var(--soft); color: var(--on-soft); }
+.quiet { width: 100%; min-height: 50px; color: var(--pink); font-weight: 600; }
+.badge { width: 48px; height: 48px; flex: none; display: grid; place-items: center; border-radius: 16px; background: var(--pink); color: var(--blue); }
 .badge.big { width: 84px; height: 84px; border-radius: 28px; }
 .badge.big svg { width: 38px; height: 38px; }
 .guide { display: grid; gap: 20px; margin-top: 6px; }
 .guide li { display: flex; gap: 14px; }
 .guide strong, .guide span { display: block; }
 .guide div span { margin-top: 2px; font-size: 16px; }
-.guide .badge { display: grid; color: var(--on-soft); }
+.guide .badge { display: grid; color: var(--blue); }
 .plain { display: grid; gap: 8px; }
 .plain li { background: var(--surface); border-radius: 18px; padding: 13px 16px; }
 
@@ -210,7 +197,7 @@ input {
 }
 .push-art img { width: 44px; height: 44px; border-radius: 11px; }
 .push-art strong, .push-art span { display: block; }
-.push-art span { color: var(--muted); font-size: 16px; }
+.push-art span { font-size: 16px; }
 @keyframes drop { from { transform: translateY(-40px) scale(0.92); opacity: 0; } }
 
 /* ---------- settings ---------- */
@@ -226,16 +213,16 @@ input {
 .row strong, .row span { display: block; }
 .row strong { font-weight: 600; }
 .row span { font-size: 15px; color: var(--muted); }
-.row.link { font-weight: 600; color: var(--link); }
+.row.link { font-weight: 600; color: var(--pink); }
 .row.link.danger { color: var(--danger); }
-.small { padding: 0 16px; border-radius: 22px; background: var(--soft); color: var(--on-soft); font-weight: 650; font-size: 15px; }
+.small { padding: 0 16px; border-radius: 22px; background: var(--pink); color: var(--blue); font-weight: 650; font-size: 15px; }
 
 dialog {
   width: min(100% - 20px, 480px); margin: auto auto calc(env(safe-area-inset-bottom) + 10px);
   padding: 26px 20px 10px; border: 0; border-radius: 34px; background: var(--sheet); color: var(--text);
 }
 dialog[open] { animation: rise 0.4s var(--glide); }
-dialog h2 { font-size: 22px; line-height: 1.15; }
+dialog h2 { line-height: 1.15; }
 dialog::backdrop { background: rgb(5 5 30 / 0.5); }
 dialog p { color: var(--muted); margin: 8px 0 14px; }
 @keyframes rise { from { transform: translateY(60px); opacity: 0; } }
@@ -244,7 +231,7 @@ dialog p { color: var(--muted); margin: 8px 0 14px; }
   position: fixed; left: 50%; bottom: calc(var(--below) + 20px); z-index: 4;
   transform: translate(-50%, 24px) scale(0.96);
   width: max-content; max-width: calc(100% - 32px); padding: 14px 20px; border-radius: 26px;
-  background: var(--toast); color: var(--on-toast); font-weight: 600;
+  background: #fff; color: var(--blue); font-weight: 600;
   opacity: 0; pointer-events: none; transition: opacity 0.25s, transform 0.4s var(--spring);
 }
 #toast.shown { opacity: 1; transform: translate(-50%, 0); }
@@ -254,15 +241,13 @@ dialog p { color: var(--muted); margin: 8px 0 14px; }
 .top h1 { font-size: 21px; font-weight: 600; }
 .top p { font-size: 15px; color: var(--muted); }
 .to-today { color: var(--pink); }
-.days { margin: 4px 8px 6px; }
-.days button { min-height: 80px; }
 .days small { color: var(--muted); }
 .days b { font: 600 16px/42px var(--display); letter-spacing: -0.03em; transition: color 0.2s; }
 .days .count { color: var(--muted); font-weight: 600; }
-.days [aria-pressed='true'] b { color: var(--on-selected); }
+.days [aria-pressed='true'] b { color: var(--blue); }
 .days [aria-pressed='true'] :is(small, .count) { color: #fff; }
 .days .today:not([aria-pressed='true']) b { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; text-decoration-color: var(--pink); }
-.thumb::before { content: ''; position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px; border-radius: 50%; background: var(--selected); }
+.thumb::before { content: ''; position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px; border-radius: 50%; background: var(--pink); }
 .has-change::after {
   content: ''; position: absolute; top: 18px; right: 1px; width: 11px; height: 11px; border-radius: 50%;
   background: #fff; border: 2.5px solid var(--bg); box-sizing: content-box;
@@ -271,7 +256,6 @@ dialog p { color: var(--muted); margin: 8px 0 14px; }
 
 .notice { background: #fff; color: #0a1c8f; }
 .change { background: rgb(255 255 255 / 0.15); color: #fff; }
-.change .tag { color: var(--pink); }
 .change.arrived { animation: pop 0.6s var(--spring) backwards; }
 
 /* ---------- the disc ---------- */
@@ -353,7 +337,6 @@ dialog p { color: var(--muted); margin: 8px 0 14px; }
 .sign-in .logo { width: 220px; height: 220px; border-radius: 50%; margin: -40px 0 -30px -50px; animation: pop 0.7s var(--spring) backwards; }
 /* The icon's own blue would show as a second disc on the dark page. */
 @media (prefers-color-scheme: dark) { .sign-in .logo { width: 120px; height: 120px; margin: 6px 0 10px; } }
-.settings-top h1 { font-size: 21px; }
 .group h2 { font-family: inherit; }
 .push-art { background: #fff; }
 .push-art strong { color: #0a1c8f; }
@@ -361,7 +344,8 @@ dialog p { color: var(--muted); margin: 8px 0 14px; }
 dialog h2 { font-size: 20px; letter-spacing: -0.03em; }
 
 /* A redraw by the clock must not replay the opening. */
-.quiet :is(.booking, .hero, .hero *, .dome, .page > *):not(.arrived, .spot) { animation: none !important; }
+.redrawn :is(.booking, .hero *, .dome):not(.arrived, .spot),
+.redrawn .booking::before { animation: none !important; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

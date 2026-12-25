@@ -1,4 +1,6 @@
 // Preview only: picks the state from the address and adds the bar that opens every screen.
+import { h } from '/kit.js';
+
 const STATES = {
   'Розклад': {
     '': 'Звичайний день',
@@ -27,6 +29,7 @@ const STATES = {
     'settings-off': 'Налаштування: сповіщення вимкнені',
   },
 };
+
 const params = new URLSearchParams(location.search);
 window.PREVIEW = {
   state: params.get('state') ?? '',
@@ -47,18 +50,13 @@ function go(state, path) {
 }
 
 if (!params.has('clean')) {
-  const el = (tag, props, ...children) => {
-    const node = Object.assign(document.createElement(tag), props);
-    node.append(...children);
-    return node;
-  };
   const isWidget = location.pathname.includes('widget');
   const { state } = window.PREVIEW;
-  const select = el('select', { ariaLabel: 'Екран', onchange: () => go(select.value, isWidget && STATES['Розклад'][select.value] ? location.pathname : '/') });
+  const select = h('select', { 'aria-label': 'Екран', onchange: () => go(select.value, isWidget && STATES['Розклад'][select.value] ? location.pathname : '/') });
   for (const [group, states] of Object.entries(STATES)) {
-    select.append(el('optgroup', { label: group },
+    select.append(h('optgroup', { label: group },
       ...Object.entries(states).map(([value, label]) => new Option(label, value, false, value === state))));
   }
-  document.body.append(el('aside', { id: 'preview-bar' }, select,
-    el('button', { onclick: () => go(state, isWidget ? '/' : '/preview/widget.html') }, isWidget ? 'Розклад' : 'Віджет')));
+  document.body.append(h('aside', { id: 'preview-bar' }, select,
+    h('button', { onclick: () => go(state, isWidget ? '/' : '/preview/widget.html') }, isWidget ? 'Розклад' : 'Віджет')));
 }

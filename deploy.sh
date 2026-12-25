@@ -61,6 +61,12 @@ git pull --ff-only origin "$BRANCH"
 pnpm install --frozen-lockfile
 pnpm build
 
+if pm2 describe gbar-app >/dev/null 2>&1 9>&-; then
+  echo "[$(ts)] restarting: gbar-app"
+  pm2 restart gbar-app 9>&-
+fi
+
+# The notifier comes last: if anything above fails, it must not be restarted again by every retry.
 # Everything in src/ except the app's folder, plus what the notifier shares with it.
 if ! git cat-file -e "$DEPLOYED^{commit}" 2>/dev/null || git diff --name-only "$DEPLOYED" HEAD |
   grep -qE '^(src/[^/]+\.ts|src/app/(dates|types)\.ts|package\.json|pnpm-lock\.yaml|tsconfig\.json)$'; then
@@ -69,11 +75,6 @@ if ! git cat-file -e "$DEPLOYED^{commit}" 2>/dev/null || git diff --name-only "$
   eval "$RESTART_CMD" 9>&-
 else
   echo "[$(ts)] notifier unchanged, not restarted"
-fi
-
-if pm2 describe gbar-app >/dev/null 2>&1 9>&-; then
-  echo "[$(ts)] restarting: gbar-app"
-  pm2 restart gbar-app 9>&-
 fi
 
 git rev-parse HEAD > .git/deployed-commit

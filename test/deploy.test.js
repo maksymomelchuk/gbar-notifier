@@ -78,7 +78,7 @@ it('restarts the notifier only when its own files changed', () => {
   server.push({ 'src/app/routes.ts': '2', 'public/app.css': '2' });
   assert.deepEqual(calls(), ['restart gbar-app']);
   server.push({ 'src/app/dates.ts': '2' });
-  assert.deepEqual(calls(), ['restart gbar-notifier', 'restart gbar-app']);
+  assert.deepEqual(calls(), ['restart gbar-app', 'restart gbar-notifier']);
 
   // A notifier change whose build failed is not forgotten by the next deploy.
   server.set('broken', true);
@@ -88,7 +88,7 @@ it('restarts the notifier only when its own files changed', () => {
   assert.deepEqual(failed.calls, []);
   server.set('broken', false);
   server.push({ 'public/app.css': '3' });
-  assert.deepEqual(calls(), ['restart gbar-notifier', 'restart gbar-app']);
+  assert.deepEqual(calls(), ['restart gbar-app', 'restart gbar-notifier']);
   assert.deepEqual(calls(), []);
   server.close();
 });

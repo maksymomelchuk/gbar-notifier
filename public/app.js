@@ -75,30 +75,37 @@ async function scheduleScreen() {
 
   const saved = !PREVIEW && !isSchedule() && savedSchedule();
   let opening;
-  let slow;
+  let answered = false;
   if (saved) {
     // Too old to show: keep waiting for the server.
     draw(saved, navigator.onLine ? 'saved' : 'offline', () => {});
     opening = isSchedule() && new Promise(resolve => setTimeout(resolve, OPENING_MS));
-    slow = setTimeout(() => turn === mine && isSchedule() && draw(saved, 'slow'), SLOW_AFTER_MS);
+    setTimeout(async () => {
+      if (!answered) await swipeEnded();
+      if (!answered && turn === mine && isSchedule()) draw(saved, 'slow');
+    }, SLOW_AFTER_MS);
   }
 
   const { schedule, status, signedOut } = await loadSchedule();
-  clearTimeout(slow);
+  answered = true;
   // News must not cut the opening animation or a swipe short.
   if (!signedOut) await opening;
-  while (root.querySelector('.shell[data-moving]')) await new Promise(resolve => setTimeout(resolve, 100));
+  await swipeEnded();
   if (turn !== mine) return;
   if (signedOut) return signInScreen();
   if (!schedule) return noDataScreen();
   draw(schedule, status);
 }
 
+async function swipeEnded() {
+  while (root.querySelector('.shell[data-moving]')) await new Promise(resolve => setTimeout(resolve, 100));
+}
+
 const isSchedule = () => Boolean(root.querySelector('.shell'));
 
 function noDataScreen() {
   show(
-    h('section', { class: 'step center' },
+    h('section', { class: 'step center', 'data-screen': 'no-data' },
       h('h1', {}, 'Немає звʼязку'),
       h('p', {}, 'Збереженого розкладу на цьому телефоні ще немає. Перевірте інтернет і спробуйте знову.'),
       h('button', { class: 'primary', onclick: scheduleScreen }, 'Спробувати знову')));
@@ -124,6 +131,7 @@ function signInScreen(message = '') {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ password: input.value.trim() }),
+        signal: AbortSignal.timeout(15_000),
       });
       if (res.ok) {
         notificationsOn = await device?.repairSubscription();
@@ -156,7 +164,7 @@ function installScreen() {
   const step = (name, title, text) => h('li', {}, h('span', { class: 'badge' }, icon(name)),
     h('div', {}, h('strong', {}, title), h('span', {}, text)));
   show(
-    h('section', { class: 'step install' },
+    h('section', { class: 'step' },
       h('div', { class: 'home-art', 'aria-hidden': 'true' },
         Array.from({ length: 8 }, (_, i) => (i === 5 ? h('img', { src: '/icons/icon.svg', alt: '' }) : h('i', {})))),
       h('h1', {}, 'Додайте розклад на початковий екран'),
@@ -167,15 +175,16 @@ function installScreen() {
         step('open', 'Відкрийте «Розклад» з іконки', 'Там введіть пароль і дозвольте сповіщення.'))));
 }
 
-function notificationsScreen({ denied } = {}) {
-  if (denied) {
-    return show(
-      h('section', { class: 'step' },
-        h('span', { class: 'badge big' }, icon('bell')),
-        h('h1', {}, 'Сповіщення вимкнені на телефоні'),
-        h('p', {}, 'Відкрийте «Параметри» iPhone, далі «Сповіщення», «Розклад», і увімкніть «Дозволити сповіщення».'),
-        h('button', { class: 'primary', onclick: scheduleScreen }, 'До розкладу')));
-  }
+function notificationsDeniedScreen() {
+  show(
+    h('section', { class: 'step' },
+      h('span', { class: 'badge big' }, icon('bell')),
+      h('h1', {}, 'Сповіщення вимкнені на телефоні'),
+      h('p', {}, 'Відкрийте «Параметри» iPhone, далі «Сповіщення», «Розклад», і увімкніть «Дозволити сповіщення».'),
+      h('button', { class: 'primary', onclick: scheduleScreen }, 'До розкладу')));
+}
+
+function notificationsScreen() {
   show(
     h('section', { class: 'step' },
       h('div', { class: 'push-art', 'aria-hidden': 'true' },
@@ -194,7 +203,7 @@ let notificationsOn = PREVIEW ? PREVIEW.state !== 'settings-off' : false;
 
 async function enableNotifications() {
   const result = await device?.enableNotifications() ?? 'on';
-  if (result === 'denied') return notificationsScreen({ denied: true });
+  if (result === 'denied') return notificationsDeniedScreen();
   if (result !== 'on') return toast(FAILED);
   notificationsOn = true;
   scheduleScreen();
@@ -221,7 +230,7 @@ function settingsScreen() {
   const button = (text, onclick, kind = 'small') => h('button', { class: kind, onclick }, text);
 
   show(
-    h('header', { class: 'top settings-top' },
+    h('header', { class: 'top settings-top', 'data-screen': 'settings' },
       h('button', { class: 'icon-button', 'aria-label': 'Назад до розкладу', onclick: scheduleScreen }, icon('back')),
       h('h1', {}, 'Налаштування')),
     h('section', { class: 'group' },
@@ -272,7 +281,7 @@ const previewScreens = {
   'sign-in-wrong': () => signInScreen(WRONG_PASSWORD),
   'sign-in-locked': () => signInScreen(lockedText(15)),
   notifications: notificationsScreen,
-  'notifications-denied': () => notificationsScreen({ denied: true }),
+  'notifications-denied': notificationsDeniedScreen,
   settings: settingsScreen,
   'settings-off': settingsScreen,
 };
@@ -288,7 +297,7 @@ function start() {
 
   let hiddenAt = Date.now();
   // While hidden nobody would see a new booking arrive; becoming visible refreshes anyway.
-  const refresh = () => !document.hidden && root.querySelector('.shell, .step.center') && scheduleScreen();
+  const refresh = () => !document.hidden && root.querySelector('.shell, [data-screen=no-data]') && scheduleScreen();
   /** A tapped notification leads here. */
   const openBooking = (date, id) => {
     hiddenAt = Date.now();
@@ -299,7 +308,7 @@ function start() {
   const onSubscription = on => {
     const changed = on !== notificationsOn;
     notificationsOn = on;
-    if (changed && root.querySelector('.settings-top') && !document.querySelector('dialog[open]')) settingsScreen();
+    if (changed && root.querySelector('[data-screen=settings]') && !document.querySelector('dialog[open]')) settingsScreen();
   };
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) return void (hiddenAt = Date.now());
