@@ -1,0 +1,20 @@
+html { background: linear-gradient(160deg, #7f9db5, #40566b); min-height: 100%; }
+main { display: grid; justify-items: center; align-content: start; gap: 12px; padding-top: calc(env(safe-area-inset-top) + 24px); }
+.caption { color: #fff; font-weight: 600; margin-top: 14px; }
+.caption a { color: #fff; display: inline-block; padding: 12px; }
+/* Widget sizes on a 393 pt wide iPhone. */
+.widget { height: 158px; border-radius: 24px; padding: 14px 16px; background: var(--surface); display: flex; flex-direction: column; }
+.small-size { width: 158px; }
+.medium-size { width: 338px; }
+.head { display: flex; justify-content: space-between; align-items: baseline; font-size: 15px; }
+.head b { color: var(--accent); }
+.head span, .foot { color: var(--muted); font-size: 13px; }
+.next { margin: auto 0; }
+.next > * { display: block; }
+.next span:first-child { font-size: 13px; color: var(--muted); }
+.next b { font-size: 30px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.name { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.widget ol { display: grid; margin: auto -8px -4px; font-size: 15px; }
+.widget li { display: flex; gap: 12px; padding: 3px 8px; border-radius: 7px; }
+.widget li b { width: 44px; font-variant-numeric: tabular-nums; }
+.widget .current { background: var(--accent-soft); }

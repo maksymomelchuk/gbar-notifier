@@ -7,7 +7,8 @@
     "build": "tsc",
     "start": "npm run build && node dist/index.js",
     "dev": "tsc --watch",
-    "test": "npm run build && node dist/test.js"
+    "test": "npm run build && node dist/test.js",
+    "preview:app": "npm run build && node dist/app/preview.js"
   },
   "dependencies": {
     "axios": "^1.7.0",
