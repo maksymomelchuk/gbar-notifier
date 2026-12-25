@@ -1,14 +1,18 @@
-// Preview only: picks the state and the layout from the address and adds the switcher bar.
+// Preview only: picks the state from the address and adds the bar that opens every screen.
 const STATES = {
   'Розклад': {
     '': 'Звичайний день',
     busy: 'Завантажений день',
     empty: 'День без записів',
+    done: 'Усі клієнти вже були',
     changes: 'Новий, змінений, скасований',
+    arriving: 'Новий запис зʼявляється на очах',
     offline: 'Немає звʼязку',
     'offline-empty': 'Немає звʼязку, нічого не збережено',
     stale: 'GBar не відповідає',
-    'time-only': 'Якщо GBar дає лише час і клієнта',
+    'time-only': 'Лише час початку та імʼя',
+    services: 'Якщо GBar даватиме ще й послугу',
+    names: 'Довгі імена, без прізвища, двоє одночасно',
   },
   'Перший запуск': {
     install: 'Додати на початковий екран',
@@ -23,55 +27,38 @@ const STATES = {
     'settings-off': 'Налаштування: сповіщення вимкнені',
   },
 };
-const LAYOUTS = {
-  list: ['А. Список', 'Усі дні одним списком, гортаєте вниз.'],
-  day: ['Б. День', 'Один день на шкалі годин, видно вільні проміжки.'],
-};
-
 const params = new URLSearchParams(location.search);
 window.PREVIEW = {
   state: params.get('state') ?? '',
-  layout: params.get('layout') === 'day' ? 'day' : 'list',
+  // "13:05" shows the day at that time instead of the real one.
+  at: params.get('at') ?? '',
 };
 
-function go(changes) {
-  for (const [key, value] of Object.entries(changes)) params.set(key, value);
-  location.search = params;
+if (window.PREVIEW.state === 'arriving') {
+  setTimeout(() => {
+    window.PREVIEW.state = 'arrived';
+    window.dispatchEvent(new Event('preview-reload'));
+  }, 2500);
+}
+
+function go(state, path) {
+  params.set('state', state);
+  location.href = `${path}?${params}`;
 }
 
 if (!params.has('clean')) {
-  const bar = document.createElement('aside');
-  bar.id = 'preview-bar';
-
-  const select = document.createElement('select');
-  select.setAttribute('aria-label', 'Екран');
+  const el = (tag, props, ...children) => {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children);
+    return node;
+  };
+  const isWidget = location.pathname.includes('widget');
+  const { state } = window.PREVIEW;
+  const select = el('select', { ariaLabel: 'Екран', onchange: () => go(select.value, isWidget && STATES['Розклад'][select.value] ? location.pathname : '/') });
   for (const [group, states] of Object.entries(STATES)) {
-    const optgroup = document.createElement('optgroup');
-    optgroup.label = group;
-    for (const [value, label] of Object.entries(states)) {
-      optgroup.append(new Option(label, value, false, value === window.PREVIEW.state));
-    }
-    select.append(optgroup);
+    select.append(el('optgroup', { label: group },
+      ...Object.entries(states).map(([value, label]) => new Option(label, value, false, value === state))));
   }
-  select.addEventListener('change', () => go({ state: select.value }));
-
-  const layouts = document.createElement('div');
-  for (const [value, [label]] of Object.entries(LAYOUTS)) {
-    const button = document.createElement('button');
-    button.textContent = label;
-    button.setAttribute('aria-pressed', String(value === window.PREVIEW.layout));
-    button.addEventListener('click', () => go({ layout: value }));
-    layouts.append(button);
-  }
-
-  const widget = document.createElement('a');
-  widget.href = '/preview/widget.html';
-  widget.textContent = 'Віджет';
-  layouts.append(widget);
-
-  const difference = document.createElement('p');
-  difference.textContent = LAYOUTS[window.PREVIEW.layout][1];
-
-  bar.append(layouts, difference, select);
-  document.body.append(bar);
+  document.body.append(el('aside', { id: 'preview-bar' }, select,
+    el('button', { onclick: () => go(state, isWidget ? '/' : '/preview/widget.html') }, isWidget ? 'Розклад' : 'Віджет')));
 }

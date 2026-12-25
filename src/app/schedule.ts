@@ -36,6 +36,16 @@ export function buildSchedule(file: ScheduleFile, now: Date = new Date()): Sched
   return { updatedAt: readTimes.sort()[0] ?? new Date(0).toISOString(), days };
 }
 
+/** What the Home Screen widget gets. Undefined if today was never read. */
+export function widgetData(schedule: Schedule, today: string) {
+  const bookings = activeBookings(schedule, today);
+  return bookings && {
+    updatedAt: schedule.updatedAt,
+    date: today,
+    bookings: bookings.map(({ start, end, client }) => ({ start, end, client })),
+  };
+}
+
 export function activeBookings(schedule: Schedule, date: string): ScheduleBooking[] | undefined {
   return schedule.days.find(day => day.date === date)?.bookings.filter(b => b.change?.kind !== 'cancelled');
 }

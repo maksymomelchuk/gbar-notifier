@@ -1,4 +1,4 @@
-import { addDays, kyivInstant } from './dates';
+import { addDays } from './dates';
 import { Schedule, ScheduleBooking } from './types';
 
 type Row = [start: string, end: string, client: string, service: string, change?: ScheduleBooking['change']];
@@ -51,12 +51,44 @@ const BUSY_DAY: Row[] = [
   ['18:30', '19:30', 'Марта Озерна', 'Зняття покриття, догляд'],
 ];
 
-export function previewSchedule(state: string, today: string, now: Date): Schedule {
+const HARD_NAMES: Row[] = [
+  ['09:00', '10:30', 'Ія', ''],
+  ['11:00', '12:30', 'Марія Левчук', ''],
+  ['11:30', '13:00', 'Анна-Марія Перебийніс-Калиновська', ''],
+  ['13:30', '14:30', 'Олександра Верболозова-Криничанська', ''],
+  ['13:30', '15:00', 'Соломія', ''],
+  ['15:30', '17:00', 'Марія Тестова (подруга Оксани, з донькою Соломією)', '', { kind: 'new' }],
+  ['17:30', '19:00', 'Нововерболозівськокриничанська', '', { kind: 'cancelled' }],
+];
+
+const shifted = (time: string, by: number) => {
+  const min = Number(time.slice(0, 2)) * 60 + Number(time.slice(3)) + by;
+  return `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+};
+
+/** The made-up day is written for this time of day. */
+const WRITTEN_FOR = 12 * 60 + 10;
+const EARLIEST_CLOCK = 9 * 60 + 40;
+const LATEST_CLOCK = 19 * 60 + 40;
+
+/**
+ * Keeps the preview alive at any hour: the clock is the real one between 9:40 and 19:40 and stops at
+ * those limits, and today's bookings move by up to three hours so that there is always a next client.
+ */
+export function previewClock(realTime: string): { time: string; shift: number } {
+  const real = Number(realTime.slice(0, 2)) * 60 + Number(realTime.slice(3));
+  const clock = Math.min(LATEST_CLOCK, Math.max(EARLIEST_CLOCK, real));
+  const shift = Math.round((clock - WRITTEN_FOR) / 30) * 30;
+  return { time: shifted('00:00', clock), shift: Math.min(180, Math.max(-60, shift)) };
+}
+
+export function previewSchedule(state: string, today: string, now: Date, shift: number): Schedule {
   const week = WEEK.map(rows => [...rows]);
 
   if (state === 'busy') week[0] = BUSY_DAY;
   if (state === 'empty') week[0] = [];
-  if (state === 'changes') {
+  if (state === 'names') week[0] = HARD_NAMES;
+  if (state === 'changes' || state === 'arrived') {
     week[0] = [
       WEEK[0][0],
       WEEK[0][1],
@@ -75,19 +107,29 @@ export function previewSchedule(state: string, today: string, now: Date): Schedu
     week[1] = WEEK[1].filter(([, , client]) => client !== 'Анна Мирна');
   }
 
-  const timeOnly = state === 'time-only';
+  week[0] = week[0].map(([start, end, client, service, change]) => [
+    shifted(start, shift), shifted(end, shift), client, service,
+    change?.was?.date === today
+      ? { ...change, was: { date: today, start: shifted(change.was.start, shift) } }
+      : change,
+  ]);
+
+  // What GBar is known to give: start, end and client. The service may never come.
+  const noService = state !== 'services';
+  const noEnd = state === 'time-only';
   const updatedAt =
-    state === 'offline' || state === 'stale' ? kyivInstant(today, '08:35') : new Date(now.getTime() - 3 * 60_000);
+    state === 'offline' || state === 'stale' ? new Date(now.getTime() - 165 * 60_000) : new Date(now.getTime() - 3 * 60_000);
 
   return {
     updatedAt: updatedAt.toISOString(),
     days: week.map((rows, i) => ({
       date: addDays(today, i),
-      bookings: rows.map(([start, end, client, service, change], j) => ({
-        id: `${i}-${j}`,
+      bookings: rows.map(([start, end, client, service, change]) => ({
+        id: `${i}-${client}`,
         start,
         client,
-        ...(timeOnly ? {} : { end, service }),
+        ...(!noEnd && { end }),
+        ...(!noService && { service }),
         ...(change && { change }),
       })),
     })),

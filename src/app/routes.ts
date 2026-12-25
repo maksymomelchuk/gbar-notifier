@@ -5,7 +5,7 @@ import path from 'path';
 import type { PushSubscription } from 'web-push';
 import { kyivDate } from './dates';
 import { Pusher } from './push';
-import { activeBookings } from './schedule';
+import { widgetData } from './schedule';
 import { Handler, listFiles, PUBLIC_DIR, send, sendJson } from './server';
 import { AppState, sameSecret, Session, SESSION_MS } from './state';
 import { Schedule } from './types';
@@ -176,15 +176,10 @@ export function createRoutes(
       if (!sameSecret(req.headers.authorization ?? '', `Bearer ${state.data.widgetKey}`)) {
         return sendJson(res, 401, { error: 'wrong_key' });
       }
-      const date = kyivDate();
       const schedule = getSchedule();
-      const bookings = schedule && activeBookings(schedule, date);
-      if (!bookings) return sendJson(res, 503, { error: 'no_schedule_yet' });
-      sendJson(res, 200, {
-        updatedAt: schedule.updatedAt,
-        date,
-        bookings: bookings.map(({ start, end, client }) => ({ start, end, client })),
-      });
+      const data = schedule && widgetData(schedule, kyivDate());
+      if (data) sendJson(res, 200, data);
+      else sendJson(res, 503, { error: 'no_schedule_yet' });
     },
   };
 }

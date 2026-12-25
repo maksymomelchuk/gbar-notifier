@@ -313,11 +313,20 @@ describe('app', { concurrency: 8 }, () => {
     const files = {};
     const show = (family, now, answer) => runWidget(script, { family, now, files, answer });
     const online = { status: 200, text: JSON.stringify({ ...data.json, bookings: [
-      ...data.json.bookings, { start: '14:00', client: 'Б' }, { start: '15:00', client: 'В' },
+      ...data.json.bookings,
+      { start: '14:00', client: 'Клієнтка Довге Імʼя' },
+      { start: '15:00', end: '16:00', client: 'Перша Клієнтка' }, { start: '15:00', client: 'Соломія' },
     ] }) };
-    assert.deepEqual(await show('small', '2026-12-25T10:05:00Z', online), ['Сьогодні', '12:00', 'Далі', '14:00', 'Б', 'потім ще 1']);
-    assert.deepEqual(await show('medium', '2026-12-25T09:05:00Z', undefined), ['Сьогодні', '12:00', '10:00', 'Клієнтка 1', '14:00', 'Б', '15:00', 'В']);
-    assert.deepEqual(await show('medium', '2026-12-26T09:05:00Z', undefined), ['Сьогодні', '25 12:00', 'Немає свіжих даних']);
+    assert.deepEqual(await show('small', '2026-12-25T10:05:00Z', online),
+      ['через ', 'countdown to 14:00', '14:00', 'Клієнтка', 'Довге Імʼя', 'потім ще 2 · 12:00']);
+    assert.deepEqual(await show('medium', '2026-12-25T09:05:00Z', undefined),
+      ['через ', 'countdown to 14:00', '14:00', 'Клієнтка', 'Довге Імʼя', 'Потім', '15:00', 'Перша К.', '15:00', 'Соломія', 'оновлено о 12:00']);
+    // Two at the same time, the last ones still here, all done, and data from yesterday.
+    assert.deepEqual(await show('small', '2026-12-25T12:30:00Z', undefined),
+      ['через ', 'countdown to 15:00', '15:00', 'Перша К.', 'Соломія', '12:00']);
+    assert.deepEqual(await show('small', '2026-12-25T13:30:00Z', undefined), ['останній запис', '15:00', 'Перша К.', 'Соломія', '12:00']);
+    assert.deepEqual(await show('medium', '2026-12-25T18:00:00Z', undefined), ['Сьогодні', 'На сьогодні', 'все', 'оновлено о 12:00']);
+    assert.deepEqual(await show('medium', '2026-12-26T09:05:00Z', undefined), ['Немає свіжих даних', 'оновлено 25 12:00']);
 
     await phone.post('/api/widget-key');
     assert.equal((await phone.get('/api/widget', { authorization: `Bearer ${key}` })).status, 401);
@@ -330,8 +339,9 @@ describe('app', { concurrency: 8 }, () => {
     let app = await box.startApp();
     const build = async () => JSON.parse((await (await fetch(`${app.url}/sw.js`)).text()).match(/BUILD = (.+);/)[1]);
     const before = await build();
-    for (const file of ['/', '/app.js', '/app.css', '/device.js']) assert.ok(before.files.includes(file), file);
+    for (const file of ['/', '/app.js', '/app.css', '/device.js', '/schedule.js', '/day.js', '/kit.js', '/fonts/unbounded-cyrillic.woff2', '/fonts/unbounded-latin.woff2']) assert.ok(before.files.includes(file), file);
     for (const file of before.files) assert.equal((await fetch(app.url + file)).status, 200, file);
+    assert.equal((await fetch(`${app.url}/fonts/unbounded-latin.woff2`)).headers.get('content-type'), 'font/woff2');
     await app.stop();
     fs.appendFileSync(`${box.dir}/public/app.css`, '/* new */');
     app = await box.startApp();
@@ -339,11 +349,15 @@ describe('app', { concurrency: 8 }, () => {
   });
 });
 
+const kyivTime = date => date.toLocaleString('sv', { timeZone: 'Europe/Kyiv' }).slice(11, 16);
+
 /** Enough of Scriptable to run the widget and collect its texts. */
 async function runWidget(script, { family, now, files, answer }) {
   const texts = [];
   const stack = () => ({
-    addText: text => (texts.push(text), {}), addSpacer() {}, addStack: stack, centerAlignContent() {}, setPadding() {},
+    addText: text => (texts.push(text), {}), addSpacer() {}, addStack: stack,
+    addDate: date => (texts.push(`countdown to ${kyivTime(date)}`), { applyRelativeStyle() {} }),
+    layoutVertically() {}, topAlignContent() {}, setPadding() {},
   });
   class FixedDate extends Date {
     constructor(...args) {
@@ -351,12 +365,15 @@ async function runWidget(script, { family, now, files, answer }) {
     }
   }
   const font = () => ({});
+  const Shape = class { constructor(width, height) { Object.assign(this, { width, height }); } };
   await vm.runInNewContext(`(async () => {${script}\n})()`, {
     Date: FixedDate,
     config: { widgetFamily: family, runsInWidget: true },
     Script: { setWidget() {}, complete() {} },
-    Color: Object.assign(class {}, { dynamic: () => ({}) }),
-    Font: { boldSystemFont: font, systemFont: font, semiboldSystemFont: font },
+    Device: { isUsingDarkAppearance: () => false },
+    Color: class {}, Size: Shape, Rect: Shape,
+    DrawContext: class { setFillColor() {} fillRect() {} fillEllipse() {} getImage() {} },
+    Font: { boldSystemFont: font, systemFont: font, semiboldSystemFont: font, blackSystemFont: font },
     ListWidget: function () { return stack(); },
     FileManager: { local: () => ({
       documentsDirectory: () => '', joinPath: (a, b) => b, fileExists: f => f in files,

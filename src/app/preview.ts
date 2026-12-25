@@ -6,8 +6,10 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { kyivDate, kyivInstant } from './dates';
-import { previewSchedule } from './preview-data';
+import { previewClock, previewSchedule } from './preview-data';
+import { widgetData } from './schedule';
 import { createAppServer, listFiles, send, sendFile, sendJson, Handler } from './server';
+import { Schedule } from './types';
 
 const PORT = Number(process.env.PREVIEW_PORT) || 4780;
 const ROOT = path.join(__dirname, '..', '..');
@@ -20,13 +22,35 @@ const page: Handler = (_req, res) => {
   send(res, 200, 'text/html; charset=utf-8', html.replace('<!-- preview -->', extra));
 };
 
+function kyivNow(): { date: string; time: string } {
+  const time = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Kyiv', hour: '2-digit', minute: '2-digit' });
+  return { date: kyivDate(), time: time.format(new Date()) };
+}
+
+function madeUp(url: URL): { schedule: Schedule; now: Date; date: string } {
+  const { date, time } = kyivNow();
+  const state = url.searchParams.get('state') ?? '';
+  const at = url.searchParams.get('at') ?? '';
+  const clock = previewClock(/^([01]\d|2[0-3]):[0-5]\d$/.test(at) ? at : time);
+  const now = kyivInstant(date, state === 'done' ? '21:40' : clock.time);
+  return { schedule: previewSchedule(state, date, now, clock.shift), now, date };
+}
+
 const routes: Record<string, Handler> = {
   'GET /': page,
   'GET /api/schedule': (_req, res, url) => {
-    // The clock is frozen so every state looks the same whenever it is opened.
-    const today = kyivDate();
-    const now = kyivInstant(today, '11:20');
-    sendJson(res, 200, { ...previewSchedule(url.searchParams.get('state') ?? '', today, now), now });
+    const { schedule, now } = madeUp(url);
+    sendJson(res, 200, { ...schedule, now });
+  },
+  'GET /preview/widget-data': (_req, res, url) => {
+    const { schedule, now, date } = madeUp(url);
+    sendJson(res, 200, { ...widgetData(schedule, date), now });
+  },
+  // Scriptable gives a script its classes as globals; here they come as arguments.
+  'GET /preview/today.js': (_req, res) => {
+    const script = fs.readFileSync(path.join(ROOT, 'widget', 'today.js'), 'utf-8');
+    const globals = 'Date, Font, Size, Rect, Color, DrawContext, ListWidget, config, Device, Script, FileManager, Request, DateFormatter';
+    send(res, 200, 'text/javascript; charset=utf-8', `export default async ({ ${globals} }) => {\n${script}\n};\n`);
   },
   'POST /api/sign-in': async (req, res) => {
     let body = '';
