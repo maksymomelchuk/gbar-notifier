@@ -8,6 +8,13 @@ Already done: the container has 1024 MB, because a build, the notifier and the a
 
 ## 1. Merge
 
+Before the merge, check two things:
+
+- The notifier's log shows the title of the bookings page. It must contain "Записи до мене", otherwise the new version reads no day at all: `grep -h "Page title" ~/.pm2/logs/gbar-notifier-out*.log | tail -3`
+- `TEST_TELEGRAM_CHAT_ID` is set in `.env`. Without it, technical alerts go to the main chat.
+
+For this first deploy, turn off the `gbar-notifier-deploy` line in `crontab -e`, merge, run `./deploy.sh` once by hand and turn the line on again. The old script has no lock, so cron could start a second build while the first one is still running.
+
 `deploy.sh` pulls `main` and restarts the notifier once. That is one GBar login. From then on the session is kept in `data/session.json`, so a restart needs no login while the session is valid.
 
 If `deploy.log` does not end with `deployed <commit>` after a few minutes, this first deploy has failed. It ran with the old script, which never tries again, and the old notifier keeps running. The new `deploy.sh` is already there and tries once more by itself if the app was not built (`dist/app/index.js` is missing), then every 15 minutes. If that doesn't help, or to do it at once, by hand:
@@ -95,12 +102,13 @@ In the dashboard, leave Rocket Loader and other features that rewrite pages off 
 ## 4. A password for each phone
 
 ```bash
+cd /root/gbar-notifier
 pnpm phone add "iPhone"       # prints the password once
 pnpm phone list
 pnpm phone remove "iPhone"    # signs that phone out and ends its password
 ```
 
-Adding the same name again replaces the password.
+Adding the same name again replaces the password. Send the password to the phone in a private message and delete the message after signing in.
 
 ## 5. On the iPhone (iOS 16.4 or newer)
 
