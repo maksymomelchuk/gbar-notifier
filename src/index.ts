@@ -10,6 +10,7 @@ import BookingStore from './store';
 import { kyivDate } from './app/dates';
 import { DATA_DIR, errorText, escapeHtml, readJson, tryWriteJson } from './files';
 import { ScheduleWriter } from './schedule-file';
+import { Services } from './services';
 import { runStructureCheck } from './structure-check';
 import { AppConfig, BookingsByDate } from './types';
 
@@ -64,7 +65,8 @@ const config = validateConfig();
 const scraper = new GBarScraper(config);
 const bot = new TelegramBot(config.telegramToken, config.telegramChatId);
 const store = new BookingStore();
-const schedule = new ScheduleWriter();
+const services = new Services(id => scraper.fetchServices(id));
+const schedule = new ScheduleWriter(id => services.of(id));
 
 const LOGIN_RETRY_BASE_MS = 5 * 60 * 1000;
 const LOGIN_RETRY_MAX_MS = 60 * 60 * 1000;
@@ -295,6 +297,24 @@ async function countError(error: unknown): Promise<void> {
   if (sent) outageAlertedAt = Date.now();
 }
 
+/** Never throws: without the services everything else works as before. */
+async function updateServices(bookings: BookingsByDate): Promise<void> {
+  try {
+    await services.update(Object.values(bookings).flatMap(day => day ?? []));
+    schedule.updateServices();
+  } catch (error) {
+    console.error('Could not update the services:', errorText(error));
+  }
+}
+
+function regularCheck(): Promise<void> {
+  return inTurn(async () => {
+    const currentBookings = await poll();
+    // In a turn of its own, so that the 20:00 summary doesn't wait for it.
+    if (currentBookings) void inTurn(() => updateServices(currentBookings));
+  });
+}
+
 function withoutToday(bookings: BookingsByDate): BookingsByDate {
   const { [kyivDate()]: _omit, ...rest } = bookings;
   return rest;
@@ -346,12 +366,12 @@ async function start(): Promise<void> {
   console.log('');
   console.log('Starting initial poll...');
 
-  await inTurn(() => poll());
+  await regularCheck();
 
   const cronExpr = `*/${config.pollIntervalMinutes} * * * *`;
   cron.schedule(cronExpr, () => {
     if (waiting) return console.log('Previous check is still running, skipping this poll');
-    return inTurn(() => poll());
+    return regularCheck();
   });
   console.log(`Scheduled polling: ${cronExpr}`);
 

@@ -10,6 +10,7 @@ export function dayPage(day, view) {
         ? h('p', { class: 'big' }, head.big)
         : h('p', { class: 'time' }, head.time, head.until && h('span', {}, `до ${head.until}`)),
       head.name && h('p', { class: 'name' }, head.name),
+      head.service && h('p', { class: 'service' }, head.service),
       head.sub && h('p', { class: 'sub' }, head.sub),
       thenButton(head, view)),
     day.bookings.length > 0 && h('ul', { class: 'list' }, day.bookings.map((b, i) => row(b, i, day, view))));
@@ -18,7 +19,10 @@ export function dayPage(day, view) {
 function row(booking, order, day, view) {
   const kind = booking.change?.kind;
   const when = day.date === view.today && kind !== 'cancelled' ? timing(booking, view) : '';
-  const note = wasText(booking, day.date) ?? booking.service;
+  const was = wasText(booking, day.date);
+  const mark = kind ? tag(kind) : when === 'past' && icon('check');
+  // Beside the name only, so that a long service gets the whole width.
+  const besideName = kind && booking.service;
   const el = h('li', {
     class: ['booking', kind, when, view.arrived(booking, day.date) && 'arrived'].filter(Boolean).join(' '),
     'data-booking': booking.id,
@@ -27,9 +31,11 @@ function row(booking, order, day, view) {
       h('b', {}, booking.start),
       booking.end && h('span', {}, booking.end)),
     h('div', { class: 'who' },
+      besideName && mark,
       h('strong', {}, booking.client),
-      note && h('span', {}, note)),
-    kind ? tag(kind) : when === 'past' && icon('check'));
+      booking.service && h('span', {}, booking.service),
+      was && h('span', {}, was)),
+    !besideName && mark);
   el.style.setProperty('--order', order);
   if (when === 'current') el.style.setProperty('--elapsed', elapsed(booking, view.time));
   return el;

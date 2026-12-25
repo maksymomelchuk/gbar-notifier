@@ -276,12 +276,14 @@ dialog p { color: var(--muted); margin: 8px 0 14px; }
 .hero > :nth-child(2) { --n: 1; }
 .hero > :nth-child(3) { --n: 2; }
 .hero > :nth-child(4) { --n: 3; }
+.hero > :nth-child(5) { --n: 4; }
 @keyframes settle { from { transform: translateY(22px); opacity: 0; } }
 .hero .label { font-weight: 650; font-size: 16px; }
 .hero .time { font: 700 68px/1.08 var(--display); letter-spacing: -0.06em; margin-left: -0.05em; }
 .hero .time span { display: block; font-size: 24px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.2; }
 .is-last .time { font-size: 50px; line-height: 1.2; }
 .hero .name { font: 600 22px/1.2 var(--display); letter-spacing: -0.03em; text-wrap: balance; overflow-wrap: anywhere; }
+.hero .service { margin-top: 4px; font-size: 17px; font-weight: 600; line-height: 1.25; text-wrap: balance; overflow-wrap: anywhere; }
 .hero .big { font: 700 30px/1.12 var(--display); letter-spacing: -0.045em; padding: 26px 24px 6px; text-wrap: balance; }
 .then { margin-top: 18px; background: var(--card-next); color: var(--on-next); }
 .then small { color: var(--on-next-soft); }
@@ -304,10 +306,10 @@ dialog p { color: var(--muted); margin: 8px 0 14px; }
 .booking .time span { font-size: 15px; color: var(--ink-soft); }
 .who { flex: 1; min-width: 0; }
 .who strong { display: block; font-size: 18px; line-height: 1.2; font-weight: 650; }
-.who span { display: block; font-size: 15px; color: var(--ink-soft); }
+.who span:not(.tag) { display: block; font-size: 15px; overflow-wrap: anywhere; color: var(--ink-soft); }
 
 .booking.next { background: var(--card-next); color: var(--on-next); }
-.booking.next :is(.time, .who) span { color: var(--on-next-soft); }
+.booking.next :is(.time, .who) span:not(.tag) { color: var(--on-next-soft); }
 .booking.current::before {
   content: ''; position: absolute; inset: 0; background: var(--fill);
   transform: scaleX(var(--elapsed)); transform-origin: 0 0;
@@ -319,6 +321,7 @@ dialog p { color: var(--muted); margin: 8px 0 14px; }
 .booking.past :is(.time b, strong) { font-size: 16px; font-weight: 500; color: var(--ink-soft); }
 .booking.past svg { width: 20px; color: var(--ink-soft); }
 
+.who .tag { float: right; margin: 0 0 -4px 8px; }
 .booking .tag { background: var(--ink); color: #fff; }
 .booking .tag.changed { background: none; color: inherit; box-shadow: inset 0 0 0 2px currentColor; }
 .booking.cancelled { background: none; box-shadow: inset 0 0 0 1.5px var(--ink-soft); }

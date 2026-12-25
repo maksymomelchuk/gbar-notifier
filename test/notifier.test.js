@@ -2,10 +2,14 @@
 const assert = require('node:assert/strict');
 const { describe, it } = require('node:test');
 const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const timers = require('timers/promises');
 const { createBox, until } = require('./support/box');
 
 const FRIDAY = '2026-12-25';
-const booking = (id, time = '10:00 - 11:30', client = `Клієнтка ${id}`) => ({ id: String(id), time, client, service: 'Манікюр' });
+const booking = (id, time = '10:00 - 11:30', client = `Клієнтка ${id}`, service = 'Моделювання брів') =>
+  ({ id: String(id), time, client, service });
 const week = () => ({
   [FRIDAY]: [booking(1), booking(2, '12:00 - 13:00')],
   '2026-12-28': [booking(3)],
@@ -66,7 +70,7 @@ describe('notifier', { concurrency: 8 }, () => {
     ]);
     assert.deepEqual(kinds(box), ['new 4', 'cancelled 2', 'changed 1']);
     const [added] = box.readData('schedule.json').changes;
-    assert.deepEqual(added.booking, { id: '4', start: '16:00', end: '17:00', client: 'Клієнтка 4', service: 'Манікюр' });
+    assert.deepEqual(added.booking, { id: '4', start: '16:00', end: '17:00', client: 'Клієнтка 4', service: 'Моделювання брів' });
 
     await box.poll(notifier, '2026-12-25T10:10:00Z');
     assert.equal(box.telegram.to('hers').length, 3);
@@ -274,6 +278,109 @@ describe('notifier', { concurrency: 8 }, () => {
     assert.match(summary, /— А &lt;b&gt; &amp; Б\n/);
   });
 
+  const services = box => Object.fromEntries(Object.values(box.readData('schedule.json').days)
+    .flatMap(day => day.bookings.map(b => [b.id, b.service])));
+  const readServices = (box, count) => until(() => box.gbar.detailsAsked.length >= count, () => `${count} details, not ${box.gbar.detailsAsked}`);
+
+  check('services: read once, a few at a time, again after a change or a day, and never announced', {}, async box => {
+    const BOTH = 'Моделювання брів, Фарбування брів або вій';
+    box.gbar.days['2026-12-29'] = [5, 6, 7, 8].map(id => booking(id, '10:00 - 11:00', undefined, BOTH));
+    const notifier = await box.startNotifier();
+    await readServices(box, 5);
+    await box.poll(notifier, '2026-12-25T10:05:00Z');
+    await box.poll(notifier, '2026-12-25T10:10:00Z');
+    assert.deepEqual(box.gbar.detailsAsked, ['1', '2', '3', '5', '6', '7', '8']);
+    assert.deepEqual([services(box)[1], services(box)[8]], ['Моделювання брів', BOTH]);
+
+    // A new time: read again. The new booking's service is there right after its announcement.
+    box.gbar.days[FRIDAY] = [booking(1, '10:30 - 12:00'), booking(2, '12:00 - 13:00'), booking(4, '16:00 - 17:00')];
+    await box.poll(notifier, '2026-12-25T10:15:00Z');
+    await box.poll(notifier, '2026-12-25T10:20:00Z');
+    assert.deepEqual(box.gbar.detailsAsked.slice(7).sort(), ['1', '4']);
+    assert.equal(box.readData('schedule.json').changes[0].booking.service, 'Моделювання брів');
+    assert.deepEqual(kinds(box), ['new 4', 'changed 1']);
+    const sent = box.telegram.messages.length;
+    assert.ok(!box.telegram.messages.some(m => m.text.includes('Моделювання')));
+
+    // Only the service changes: seen a day later, also after a restart, and nobody is told.
+    await notifier.stop();
+    box.gbar.days['2026-12-28'][0].service = 'Вечірній ТОП';
+    const again = await box.startNotifier({ TEST_TELEGRAM_CHAT_ID: '' });
+    await box.poll(again, '2026-12-25T10:25:00Z');
+    assert.equal(box.gbar.detailsAsked.length, 9);
+    await box.poll(again, '2026-12-26T10:25:00Z');
+    await box.poll(again, '2026-12-26T10:30:00Z');
+    assert.equal(services(box)[3], 'Вечірній ТОП');
+    assert.equal(box.telegram.messages.length, sent);
+    assert.deepEqual(kinds(box), []);
+    assert.equal(box.gbar.logins, 0);
+    assert.deepEqual(box.gbar.unexpected, []);
+  });
+
+  const table = rows => ({ success: true, data: `<table class="table-master-issue">${rows}</table>` });
+  const FAILURES = {
+    'an error and an answer that never ends': [500, 'drip'],
+    'an expired session and another page': ['login', '<html>Увійти</html>'],
+    'a refusal and no table': [{ success: false }, { success: true, data: '<p>Нова сторінка</p>' }],
+    // No services at all is not a failure, but no reason to forget the old one either.
+    'other columns and an empty table': [table('<tr><th>ID</th><th>Послуга</th></tr><tr><td>1</td><td>Щось</td></tr>'),
+      table('<tr><th>ID</th><th>Назва</th></tr><tr><td></td><td>Сумарна тривалість</td></tr>')],
+  };
+  for (const [name, answers] of Object.entries(FAILURES)) {
+    check(`services: ${name} mean one quiet attempt an hour, and the last known service stays`, {}, async box => {
+      const notifier = await box.startNotifier();
+      await readServices(box, 3);
+      for (const [i, answer] of answers.entries()) {
+        box.gbar.details = () => answer;
+        box.gbar.days[FRIDAY] = [booking(1, `10:0${i + 1} - 11:30`)];
+        await box.poll(notifier, `2026-12-25T${11 + i}:${20 + 10 * i}:00Z`);
+        await readServices(box, 4 + i);
+        if (answer === 'drip') await until(() => /pausing for an hour: canceled/.test(notifier.log), 'the time limit');
+        await box.poll(notifier, `2026-12-25T${11 + i}:${25 + 10 * i}:00Z`);
+        assert.equal(box.gbar.detailsAsked.length, 4 + i);
+        assert.equal(services(box)[1], 'Моделювання брів');
+      }
+      assert.deepEqual(kinds(box), ['cancelled 2', 'changed 1', 'changed 1']);
+      assert.deepEqual(box.telegram.to('maksym').filter(text => text.includes('⚠️')), []);
+      assert.equal(box.gbar.logins, 0);
+      assert.deepEqual(box.gbar.unexpected, []);
+    });
+  }
+
+  check('services: the 20:00 summary does not wait for them', { now: '2026-12-25T17:56:00Z' }, async box => {
+    box.gbar.details = () => 'drip';
+    const notifier = await box.startNotifier();
+    await until(() => /pausing for an hour/.test(notifier.log), 'the first attempt');
+    box.gbar.days[FRIDAY].push(booking(4, '21:00 - 22:00'));
+    box.setClock('2026-12-26T17:59:58.800Z');
+    await until(() => (notifier.log.match(/pausing for an hour/g) ?? []).length === 2, 'the second attempt');
+    assert.ok(notifier.log.indexOf('Evening summary sent') > 0);
+    assert.ok(notifier.log.indexOf('Evening summary sent') < notifier.log.lastIndexOf('pausing for an hour'));
+  });
+
+  it('services: 16 requests on the first day and 16 on a normal one', async t => {
+    const { Services } = require('../dist/services');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'services-'));
+    t.after(() => fs.rmSync(dir, { recursive: true }));
+    t.mock.method(timers, 'setTimeout', async () => {});
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-24T22:00:00Z') });
+    const bookings = Array.from({ length: 16 }, (_, i) => ({ ...booking(i), rawDate: '2026-12-28' }));
+    let asked = 0;
+    const services = new Services(async () => [`Послуга ${asked++}`], path.join(dir, 'services.json'));
+    const perDay = [];
+    for (let day = 0; day < 3; day++) {
+      const before = asked;
+      for (let poll = 0; poll < 288; poll++) {
+        const beforePoll = asked;
+        await services.update(bookings);
+        assert.ok(asked - beforePoll <= 5);
+        t.mock.timers.tick(5 * 60_000);
+      }
+      perDay.push(asked - before);
+    }
+    assert.deepEqual(perDay, [16, 16, 16]);
+  });
+
   check('a changed page title gives one alert that says what to look at', {}, async box => {
     const notifier = await box.startNotifier();
     box.gbar.title = 'Мої <b>візити';
@@ -359,8 +466,8 @@ describe('notifier', { concurrency: 8 }, () => {
     await (await box.startNotifier()).stop();
     const reports = box.telegram.to('maksym').filter(text => text.includes('Перевірка сторінки'));
     assert.equal(reports.length, 1);
-    assert.match(reports[0], /2\. Дата: 9999-99-99 99:99 - 99:99/);
-    assert.match(reports[0], /4\. Послуги: xxxxxxx/);
+    assert.match(reports[0], /2\. Дата час: 9999-99-99 99:99 - 99:99/);
+    assert.match(reports[0], /4\. \(без назви\): xxxxxxx/);
     assert.doesNotMatch(reports[0], /Клієнтка|Манікюр|2026/);
   });
 

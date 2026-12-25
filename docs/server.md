@@ -35,11 +35,13 @@ pm2 logs gbar-notifier --lines 40 --nostream
 ls -l data                    # schedule.json has appeared
 ```
 
-Maksym's test chat gets one message, "Перевірка сторінки GBar", with the column titles and one masked row. It is sent once per server. It shows whether GBar has a service column. The line "Днів без таблиці" is information only: a bookings page without a table counts as a day without bookings.
+Maksym's test chat gets one message, "Перевірка сторінки GBar", with the column titles and one masked row. It is sent once per server. The line "Днів без таблиці" is information only: a bookings page without a table counts as a day without bookings.
 
 How a page is judged: the title must contain "Записи до мене" and the page must be complete, otherwise that day counts as not read and keeps its last known bookings. When one day loses two or more bookings at once, or the whole week goes empty, it is announced only after a second check, about 5 minutes later.
 
 After 5 failed checks in a row Maksym's test chat gets "Помилка скрапера" with the reason, then at most one more every 6 hours, and "GBar знову читається" when it is over. If it says the page title is different, open the bookings list in GBar. If the list works there, GBar has renamed the page: change `BOOKINGS_TITLE` in `src/scraper.ts`.
+
+The service of each booking comes from its details in GBar (`/issue/details/<id>`), at most 5 bookings per check with a pause between them: once for a new or changed booking, then once a day. After a failure this pauses for an hour. It never logs in and never sends an alert; `pm2 logs gbar-notifier | grep "service of booking"` shows the reason.
 
 ## 2. Start the app
 
@@ -131,7 +133,7 @@ Add `TELEGRAM_BOOKINGS=off` to `.env`, then `pm2 restart gbar-notifier`. Alerts 
 
 ## Files in `data/` (never in git)
 
-`schedule.json` is what the app shows. `app.json` holds sessions, push subscriptions and keys. `phones.json` holds password hashes. `session.json` is the GBar session. `bookings.json` and `watched-dates.json` are the notifier's memory.
+`schedule.json` is what the app shows. `app.json` holds sessions, push subscriptions and keys. `phones.json` holds password hashes. `session.json` is the GBar session. `services.json` holds the service of each booking; if it is lost, it is read again. `bookings.json` and `watched-dates.json` are the notifier's memory.
 
 If `app.json` is lost, every phone has to sign in and turn on notifications again, and the widget script has to be copied again.
 

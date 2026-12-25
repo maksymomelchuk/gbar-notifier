@@ -6,6 +6,7 @@ import { Booking, BookingsByDate, ScraperConfig, ConnectionTestResult } from './
 
 /** In the <title> of the bookings page, with or without a table on it. */
 const BOOKINGS_TITLE = 'Записи до мене';
+const DETAILS_LIMIT_MS = 10_000;
 
 export default class GBarScraper {
   private baseUrl: string;
@@ -60,11 +61,6 @@ export default class GBarScraper {
     $('table tbody tr').each((_, row) => {
       const $row = $(row);
       const cells = $row.find('td');
-      const titles = columnTitles($, $row);
-      const cellUnder = (title: RegExp): string => {
-        const column = titles.length === cells.length ? titles.findIndex(text => title.test(text)) : -1;
-        return column < 0 ? '' : cleanText($(cells[column]).text());
-      };
 
       if (cells.length < 3) return;
 
@@ -88,12 +84,26 @@ export default class GBarScraper {
           time: timeText,
           client: clientName,
           rawDate: date,
-          service: cellUnder(/послуг|процедур/i) || undefined,
         });
       }
     });
 
     return bookings;
+  }
+
+  /**
+   * The names of the services of one booking, from what GBar loads when its number is tapped.
+   * That page also has buttons that change the booking: nothing but this GET may be used.
+   */
+  async fetchServices(bookingId: string): Promise<string[]> {
+    const { data } = await this.client.get(`/issue/details/${encodeURIComponent(bookingId)}`, {
+      headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      // An expired session redirects to the login page. The next poll deals with that.
+      maxRedirects: 0,
+      signal: AbortSignal.timeout(DETAILS_LIMIT_MS),
+    });
+    if (data?.success !== true || typeof data.data !== 'string') throw new Error('unexpected answer');
+    return parseServices(data.data);
   }
 
   async fetchUpcomingBookings(daysAhead: number = 7): Promise<BookingsByDate> {
@@ -169,6 +179,17 @@ function pageProblem(html: string): string | undefined {
     return 'Сторінка записів прийшла не повністю.';
   }
   return undefined;
+}
+
+/** Rows are "ID | Назва | Кількість | хв"; the last one has no ID and holds the total time. */
+function parseServices(html: string): string[] {
+  const $ = cheerio.load(html);
+  const [header, ...rows] = $('table.table-master-issue').first().find('tr').toArray()
+    .map(row => $(row).find('th, td').toArray().map(cell => cleanText($(cell).text())));
+  const id = header?.indexOf('ID') ?? -1;
+  const name = header?.indexOf('Назва') ?? -1;
+  if (id < 0 || name < 0) throw new Error('the table of services looks different');
+  return rows.filter(cells => /^\d+$/.test(cells[id]) && cells[name]).map(cells => cells[name]);
 }
 
 export function cleanText(text: string): string {

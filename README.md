@@ -8,7 +8,7 @@ Telegram notifications when bookings are created, changed, or cancelled in the G
 
 1. Logs into `pro.gbar.com.ua` automatically via Puppeteer (or uses a manual cookie)
 2. Polls the bookings page every 5 minutes (configurable)
-3. Parses the HTML to extract booking data (date, time, client)
+3. Parses the HTML to extract booking data (date, time, client), and reads the services from each booking's details once a day
 4. Compares with previous state to detect new/changed/cancelled bookings
 5. Sends Telegram messages in Ukrainian with the changes
 6. Sends a daily summary at 20:00 Kyiv time
