@@ -1,0 +1,76 @@
+import path from 'path';
+import { kyivDate } from './app/dates';
+import { ChangeKind, ScheduleBooking } from './app/types';
+import { DATA_DIR, errorText, readJson, tryWriteJson } from './files';
+import { Booking, BookingsByDate, DiffResult } from './types';
+
+/** data/schedule.json: written by the notifier, read by gbar-app. */
+export interface ScheduleFile {
+  days: Record<string, { readAt: string; bookings: ScheduleBooking[] }>;
+  changes: ScheduleChange[];
+}
+
+export interface ScheduleChange {
+  /** Always grows, also across restarts, so the app knows what it has already announced. */
+  seq: number;
+  at: string;
+  kind: ChangeKind;
+  date: string;
+  booking: ScheduleBooking;
+  was?: { date: string; start: string };
+}
+
+export const SCHEDULE_FILE = path.join(DATA_DIR, 'schedule.json');
+const KEEP_CHANGES_MS = 24 * 60 * 60 * 1000;
+
+export class ScheduleWriter {
+  private data: ScheduleFile = { days: {}, changes: [] };
+
+  constructor(private file: string = SCHEDULE_FILE) {
+    try {
+      this.data = readJson<ScheduleFile>(file) ?? this.data;
+    } catch (error) {
+      console.error('Schedule file is unreadable, starting a new one:', errorText(error));
+    }
+  }
+
+  /** Never throws: the app's file must not get in the way of polling and Telegram. */
+  record(current: BookingsByDate, diff: DiffResult, now: Date = new Date()): void {
+    const at = now.toISOString();
+    const today = kyivDate(now);
+
+    for (const [date, bookings] of Object.entries(current)) {
+      if (bookings) this.data.days[date] = { readAt: at, bookings: bookings.map(toScheduleBooking) };
+    }
+    for (const date of Object.keys(this.data.days)) {
+      if (date < today) delete this.data.days[date];
+    }
+
+    const kept = this.data.changes.filter(change => now.getTime() - Date.parse(change.at) < KEEP_CHANGES_MS);
+    let seq = Math.max(now.getTime(), ...this.data.changes.map(change => change.seq + 1));
+    const add = (kind: ChangeKind, booking: Booking, was?: ScheduleChange['was']) =>
+      kept.push({ seq: seq++, at, kind, date: booking.rawDate, booking: toScheduleBooking(booking), was });
+
+    diff.newBookings.forEach(booking => add('new', booking));
+    diff.cancelledBookings.forEach(booking => add('cancelled', booking));
+    for (const { before, after } of diff.changedBookings) {
+      const was = { date: before.rawDate, start: parseTimes(before.time).start };
+      const moved = was.date !== after.rawDate || was.start !== parseTimes(after.time).start;
+      add('changed', after, moved ? was : undefined);
+    }
+    this.data.changes = kept;
+
+    tryWriteJson(this.file, this.data);
+  }
+}
+
+/** "9:00 - 10:30" -> 09:00 and 10:30. Text without a time is kept as it is. */
+function parseTimes(text: string): { start: string; end?: string } {
+  const [start, end] = (text.match(/\d{1,2}:\d{2}/g) ?? []).map(time => time.padStart(5, '0'));
+  if (!start) return { start: text };
+  return end && end > start ? { start, end } : { start };
+}
+
+function toScheduleBooking(booking: Booking): ScheduleBooking {
+  return { id: booking.id, ...parseTimes(booking.time), client: booking.client, service: booking.service };
+}

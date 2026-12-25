@@ -1,11 +1,18 @@
 import axios, { AxiosInstance } from 'axios';
 import * as cheerio from 'cheerio';
+import { addDays, kyivDate } from './app/dates';
+import { errorText } from './files';
 import { Booking, BookingsByDate, ScraperConfig, ConnectionTestResult } from './types';
+
+/** In the <title> of the bookings page, with or without a table on it. */
+const BOOKINGS_TITLE = 'Записи до мене';
 
 export default class GBarScraper {
   private baseUrl: string;
   private cookieString: string;
   private client: AxiosInstance;
+  /** The pages of the latest poll, for the one-time structure check. */
+  readonly pages = new Map<string, string>();
 
   constructor(config: ScraperConfig) {
     this.baseUrl = config.baseUrl || 'https://pro.gbar.com.ua';
@@ -32,7 +39,13 @@ export default class GBarScraper {
         throw new Error('SESSION_EXPIRED: Cookie is no longer valid. Please update GBAR_COOKIE_STRING in .env');
       }
 
-      return this.parseBookings(response.data, date);
+      const html = String(response.data);
+      this.pages.set(date, html);
+      const problem = pageProblem(html);
+      if (problem) throw new Error(problem);
+
+      // A day without bookings may come as a page without a table: zero rows, zero bookings.
+      return this.parseBookings(html, date);
     } catch (error) {
       if (error instanceof Error && error.message.startsWith('SESSION_EXPIRED')) throw error;
       console.error(`Error fetching bookings for ${date}:`, error instanceof Error ? error.message : error);
@@ -47,6 +60,11 @@ export default class GBarScraper {
     $('table tbody tr').each((_, row) => {
       const $row = $(row);
       const cells = $row.find('td');
+      const titles = columnTitles($, $row);
+      const cellUnder = (title: RegExp): string => {
+        const column = titles.length === cells.length ? titles.findIndex(text => title.test(text)) : -1;
+        return column < 0 ? '' : cleanText($(cells[column]).text());
+      };
 
       if (cells.length < 3) return;
 
@@ -70,6 +88,7 @@ export default class GBarScraper {
           time: timeText,
           client: clientName,
           rawDate: date,
+          service: cellUnder(/послуг|процедур/i) || undefined,
         });
       }
     });
@@ -79,12 +98,12 @@ export default class GBarScraper {
 
   async fetchUpcomingBookings(daysAhead: number = 7): Promise<BookingsByDate> {
     const allBookings: BookingsByDate = {};
-    const today = new Date();
+    const today = kyivDate();
+    this.pages.clear();
+    let lastError = '';
 
     for (let i = 0; i <= daysAhead; i++) {
-      const date = new Date(today);
-      date.setDate(today.getDate() + i);
-      const dateStr = date.toISOString().split('T')[0];
+      const dateStr = addDays(today, i);
 
       try {
         const bookings = await this.fetchBookingsForDate(dateStr);
@@ -96,8 +115,13 @@ export default class GBarScraper {
       } catch (error) {
         if (error instanceof Error && error.message.startsWith('SESSION_EXPIRED')) throw error;
         console.error(`Failed to fetch ${dateStr}, skipping...`);
+        lastError = errorText(error);
         allBookings[dateStr] = null;
       }
+    }
+
+    if (Object.values(allBookings).every(bookings => bookings === null)) {
+      throw new Error(`Не вдалося прочитати жодного дня. ${lastError}`);
     }
 
     return allBookings;
@@ -110,7 +134,7 @@ export default class GBarScraper {
 
   async testConnection(): Promise<ConnectionTestResult> {
     try {
-      const today = new Date().toISOString().split('T')[0];
+      const today = kyivDate();
       const response = await this.client.get(`/issue/master?date=${today}`);
 
       if (response.data.includes('/login') || response.data.includes('Увійти')) {
@@ -129,4 +153,28 @@ export default class GBarScraper {
       return { success: false, error: error instanceof Error ? error.message : String(error) };
     }
   }
+}
+
+/**
+ * Why a page can't be trusted, if it can't. Reading an error page or a cut-off page as "no
+ * bookings" would announce every booking of that day as cancelled.
+ */
+function pageProblem(html: string): string | undefined {
+  const title = cleanText(cheerio.load(html)('title').first().text());
+  if (!title.replace(/\s/g, '').includes(BOOKINGS_TITLE.replace(/\s/g, ''))) {
+    return `Заголовок сторінки «${title.slice(0, 80)}», а має бути «${BOOKINGS_TITLE}». ` +
+      'Відкрий список записів у GBar: якщо він працює, GBar змінив заголовок, і треба виправити BOOKINGS_TITLE у src/scraper.ts.';
+  }
+  if (!/<\/html\s*>/i.test(html) || (/<table\b/i.test(html) && !/<\/table\s*>/i.test(html))) {
+    return 'Сторінка записів прийшла не повністю.';
+  }
+  return undefined;
+}
+
+export function cleanText(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+export function columnTitles($: cheerio.CheerioAPI, $row: ReturnType<cheerio.CheerioAPI>): string[] {
+  return $row.closest('table').find('thead tr').last().find('th, td').toArray().map(cell => cleanText($(cell).text()));
 }

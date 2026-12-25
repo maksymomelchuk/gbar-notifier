@@ -1,15 +1,17 @@
 # GBar Booking Notifier
 
-Telegram notifications when bookings are created, changed, or cancelled in the GBar beauty studio dashboard.
+Telegram notifications when bookings are created, changed, or cancelled in the GBar beauty studio dashboard, and a small schedule app for the phone.
+
+**The app:** [docs/server.md](docs/server.md) explains how to set it up on the server and how to undo it.
 
 ## How it works
 
 1. Logs into `pro.gbar.com.ua` automatically via Puppeteer (or uses a manual cookie)
-2. Polls the bookings page every 15 minutes (configurable)
+2. Polls the bookings page every 5 minutes (configurable)
 3. Parses the HTML to extract booking data (date, time, client)
 4. Compares with previous state to detect new/changed/cancelled bookings
 5. Sends Telegram messages in Ukrainian with the changes
-6. Sends a daily summary at 7:00 AM Kyiv time
+6. Sends a daily summary at 20:00 Kyiv time
 7. Auto-refreshes session cookies when they expire
 
 ## Setup
@@ -52,6 +54,8 @@ pnpm run build
 pnpm test
 ```
 
+**This logs in to the real GBar, and every login sends a message to the account owner.** For development use `pnpm test:app` instead: it runs the notifier and the app against stand-ins and never leaves your computer.
+
 This will: connect to Telegram, auto-login to GBar, fetch bookings for the next 7 days, and print results.
 
 ### 5. Run
@@ -93,6 +97,8 @@ PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium-browser
 | GBAR_COOKIE_STRING | — | Manual cookie (alternative to login/password) |
 | TELEGRAM_BOT_TOKEN | required | Bot token from @BotFather |
 | TELEGRAM_CHAT_ID | required | Your Telegram user/chat ID |
+| TEST_TELEGRAM_CHAT_ID | — | Chat for technical alerts |
+| TELEGRAM_BOOKINGS | on | `off` stops booking messages in the main chat |
 | POLL_INTERVAL_MINUTES | 5 | How often to check (minutes) |
 | DAYS_AHEAD | 7 | Days ahead to monitor |
 | GBAR_BASE_URL | https://pro.gbar.com.ua | Dashboard URL |
@@ -100,4 +106,4 @@ PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium-browser
 
 ## Tech stack
 
-Node.js, TypeScript, Puppeteer, axios, cheerio, node-cron
+Node.js, TypeScript, Puppeteer, axios, cheerio, node-cron, web-push

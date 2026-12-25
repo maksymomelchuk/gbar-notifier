@@ -1,5 +1,8 @@
 import axios from 'axios';
+import { escapeHtml } from './files';
 import { Booking, BookingChange, BookingsByDate, ConnectionTestResult } from './types';
+
+const TIMEOUT_MS = 15_000;
 
 export default class TelegramBot {
   private token: string;
@@ -19,7 +22,7 @@ export default class TelegramBot {
         text,
         parse_mode: parseMode,
         disable_web_page_preview: true,
-      });
+      }, { timeout: TIMEOUT_MS });
     } catch (error) {
       if (axios.isAxiosError(error)) {
         console.error('Telegram send error:', error.response?.data || error.message);
@@ -35,7 +38,7 @@ export default class TelegramBot {
 
     const header = `🆕 <b>Нові записи (${bookings.length}):</b>\n`;
     const lines = bookings.map(b =>
-      `📅 <b>${this.formatDateFull(b.rawDate)}</b>\n⏰ ${b.time}\n👤 ${b.client}`
+      `📅 <b>${this.formatDateFull(b.rawDate)}</b>\n⏰ ${escapeHtml(b.time)}\n👤 ${escapeHtml(b.client)}`
     );
 
     await this.sendMessage(header + '\n' + lines.join('\n\n'));
@@ -46,7 +49,7 @@ export default class TelegramBot {
 
     const header = `❌ <b>Скасовані записи (${bookings.length}):</b>\n`;
     const lines = bookings.map(b =>
-      `📅 <b>${this.formatDateFull(b.rawDate)}</b>\n⏰ ${b.time}\n👤 ${b.client}`
+      `📅 <b>${this.formatDateFull(b.rawDate)}</b>\n⏰ ${escapeHtml(b.time)}\n👤 ${escapeHtml(b.client)}`
     );
 
     await this.sendMessage(header + '\n' + lines.join('\n\n'));
@@ -57,17 +60,17 @@ export default class TelegramBot {
 
     const header = `✏️ <b>Змінені записи (${changes.length}):</b>\n`;
     const lines = changes.map(c => {
-      let line = `👤 ${c.newClient}`;
+      let line = `👤 ${escapeHtml(c.newClient)}`;
       if (c.oldDate !== c.newDate) {
         line += `\n📅 ${this.formatDateFull(c.oldDate)} → ${this.formatDateFull(c.newDate)}`;
       } else {
         line += `\n📅 ${this.formatDateFull(c.newDate)}`;
       }
       if (c.oldTime !== c.newTime) {
-        line += `\n⏰ ${c.oldTime} → ${c.newTime}`;
+        line += `\n⏰ ${escapeHtml(c.oldTime)} → ${escapeHtml(c.newTime)}`;
       }
       if (c.oldClient !== c.newClient) {
-        line += `\n👤 ${c.oldClient} → ${c.newClient}`;
+        line += `\n👤 ${escapeHtml(c.oldClient)} → ${escapeHtml(c.newClient)}`;
       }
       return line;
     });
@@ -93,7 +96,7 @@ export default class TelegramBot {
       const sorted = [...bookings].sort((a, b) => this.startMinutes(a.time) - this.startMinutes(b.time));
 
       for (const b of sorted) {
-        message += `  ⏰ ${b.time} — ${b.client}\n`;
+        message += `  ⏰ ${escapeHtml(b.time)} — ${escapeHtml(b.client)}\n`;
       }
       message += '\n';
     }
@@ -113,7 +116,7 @@ export default class TelegramBot {
 
   async testConnection(): Promise<ConnectionTestResult> {
     try {
-      const response = await axios.get(`${this.apiUrl}/getMe`);
+      const response = await axios.get(`${this.apiUrl}/getMe`, { timeout: TIMEOUT_MS });
       return {
         success: true,
         botName: response.data.result.first_name,

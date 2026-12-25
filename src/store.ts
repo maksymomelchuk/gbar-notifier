@@ -1,48 +1,67 @@
-import fs from 'fs';
 import path from 'path';
+import { kyivDate } from './app/dates';
+import { DATA_DIR, errorText, readJson, tryWriteJson } from './files';
 import { Booking, BookingsByDate, BookingMap, BookingChange, DiffResult } from './types';
+
+// The 20:00 poll and the 20:00 summary are seconds apart: that is one look, not two.
+const CONFIRM_AFTER_MS = 4 * 60 * 1000;
 
 export default class BookingStore {
   private filePath: string;
-  // Dates fetched successfully at least once in this process. Bookings on any other
-  // date (e.g. the day that just entered the look-ahead window) aren't new — that
-  // date simply hasn't been looked at before.
+  private watchedPath: string;
+  // The files are read once at startup. Comparing with memory afterwards means that a
+  // failed write can't make every following poll announce the same changes again.
+  private stored: BookingMap = {};
+  // Dates that were read successfully at least once. Bookings on any other date (e.g. the
+  // day that just entered the look-ahead window) aren't new — that date simply hasn't
+  // been looked at before.
   private watchedDates = new Set<string>();
+  private emptySince = new Map<string, number>();
 
-  constructor(filePath: string = path.join(__dirname, '..', 'data', 'bookings.json')) {
+  constructor(filePath: string = path.join(DATA_DIR, 'bookings.json')) {
     this.filePath = filePath;
-    this.ensureDir();
-  }
-
-  private ensureDir(): void {
-    const dir = path.dirname(this.filePath);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-  }
-
-  load(): BookingMap {
+    this.watchedPath = path.join(path.dirname(filePath), 'watched-dates.json');
     try {
-      if (fs.existsSync(this.filePath)) {
-        const data = fs.readFileSync(this.filePath, 'utf-8');
-        return JSON.parse(data);
+      const stored = readJson<BookingMap>(this.filePath);
+      // Without the bookings, "watched" would make every booking look new.
+      if (stored) {
+        this.stored = stored;
+        this.watchedDates = new Set(readJson<string[]>(this.watchedPath) ?? []);
       }
     } catch (error) {
-      console.error('Error loading store:', error instanceof Error ? error.message : error);
+      console.error('Error loading store:', errorText(error));
     }
-    return {};
   }
 
-  save(bookings: BookingMap): void {
-    try {
-      fs.writeFileSync(this.filePath, JSON.stringify(bookings, null, 2), 'utf-8');
-    } catch (error) {
-      console.error('Error saving store:', error instanceof Error ? error.message : error);
+  private save(): void {
+    if (tryWriteJson(this.filePath, this.stored)) {
+      tryWriteJson(this.watchedPath, [...this.watchedDates]);
     }
+  }
+
+  /**
+   * Days that have just lost several bookings at once, alone or together. That is more likely
+   * a GBar glitch than cancellations, so it counts only when a later check sees it too.
+   */
+  unconfirmedEmptyDays(currentByDate: BookingsByDate): string[] {
+    const known = Object.values(this.stored).filter(b => currentByDate[b.rawDate]).map(b => b.rawDate);
+    const allEmpty = Object.values(currentByDate).every(bookings => !bookings?.length);
+
+    return Object.keys(currentByDate).filter(date => {
+      if (!currentByDate[date]) return false;
+      const lost = currentByDate[date].length ? 0 : known.filter(d => d === date).length;
+      if (!lost || (allEmpty ? known.length : lost) < 2) {
+        this.emptySince.delete(date);
+        return false;
+      }
+      const since = this.emptySince.get(date) ?? Date.now();
+      this.emptySince.set(date, since);
+      return Date.now() - since < CONFIRM_AFTER_MS;
+    });
   }
 
   diff(currentByDate: BookingsByDate): DiffResult {
-    const stored = this.load();
+    const stored = this.stored;
 
     const currentMap: BookingMap = {};
     for (const [, bookings] of Object.entries(currentByDate)) {
@@ -71,6 +90,8 @@ export default class BookingStore {
             newDate: current.date,
             oldClient: old.client,
             newClient: current.client,
+            before: old,
+            after: current,
           });
         }
       }
@@ -89,7 +110,7 @@ export default class BookingStore {
   }
 
   update(currentByDate: BookingsByDate): void {
-    const stored = this.load();
+    const stored = this.stored;
     const fetchedDates = new Set(Object.keys(currentByDate).filter(d => currentByDate[d] !== null));
 
     for (const id of Object.keys(stored)) {
@@ -105,7 +126,7 @@ export default class BookingStore {
       }
     }
 
-    const today = new Date().toISOString().split('T')[0];
+    const today = kyivDate();
     for (const id of Object.keys(stored)) {
       if (stored[id].rawDate < today) {
         delete stored[id];
@@ -121,6 +142,6 @@ export default class BookingStore {
       }
     }
 
-    this.save(stored);
+    this.save();
   }
 }

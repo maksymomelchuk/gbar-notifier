@@ -1,4 +1,6 @@
-import puppeteer from 'puppeteer';
+import puppeteer, { Browser } from 'puppeteer';
+
+const LOGIN_LIMIT_MS = 3 * 60 * 1000;
 
 export interface AuthCredentials {
   login: string;
@@ -16,7 +18,9 @@ export async function loginAndGetCookies(
   credentials: AuthCredentials,
   baseUrl: string = 'https://pro.gbar.com.ua'
 ): Promise<AuthResult> {
-  let browser;
+  let browser: Browser | undefined;
+  // Ends every step below, also those that have no time limit of their own.
+  const limit = setTimeout(() => browser?.process()?.kill('SIGKILL'), LOGIN_LIMIT_MS);
 
   try {
     browser = await puppeteer.launch({
@@ -90,5 +94,6 @@ export async function loginAndGetCookies(
     if (browser) {
       await browser.close().catch(() => {});
     }
+    clearTimeout(limit);
   }
 }

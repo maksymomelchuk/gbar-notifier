@@ -1,0 +1,39 @@
+// Loaded into the real notifier and app during tests (node --require): a clock the test can
+// set, Telegram replaced by a stand-in, and no way to reach any other computer.
+const dns = require('dns');
+const path = require('path');
+
+const RealDate = Date;
+let offset = process.env.FAKE_NOW ? RealDate.parse(process.env.FAKE_NOW) - RealDate.now() : 0;
+global.Date = class extends RealDate {
+  constructor(...args) {
+    if (args.length) super(...args);
+    else super(RealDate.now() + offset);
+  }
+  static now() {
+    return RealDate.now() + offset;
+  }
+};
+process.on('message', ({ now }) => {
+  offset = RealDate.parse(now) - RealDate.now();
+});
+process.channel?.unref();
+
+// Long waits made short: the scraper's pause between two pages, and the limit for a whole check.
+const SHORTER = { 500: 10, 600000: 3000 };
+const realSetTimeout = setTimeout;
+global.setTimeout = (fn, ms, ...args) => realSetTimeout(fn, SHORTER[ms] ?? ms, ...args);
+
+const lookup = dns.lookup;
+dns.lookup = (host, ...rest) => {
+  if (host !== 'localhost' && host !== '127.0.0.1') throw new Error(`Tests must stay on this computer: ${host}`);
+  return lookup(host, ...rest);
+};
+
+const axios = require(path.join(process.cwd(), 'node_modules', 'axios'));
+axios.interceptors.request.use(config => {
+  // Only shortened, never added: a request without a time limit must hang here too.
+  if (config.timeout) config.timeout = Math.min(config.timeout, 1000);
+  config.url = config.url.replace('https://api.telegram.org', process.env.FAKE_TELEGRAM);
+  return config;
+});
