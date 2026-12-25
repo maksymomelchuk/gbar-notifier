@@ -7,7 +7,7 @@ export interface ScheduleBooking {
   /** Not every GBar row is known to carry an end time. */
   end?: string;
   client: string;
-  /** Only present if GBar shows it. */
+  /** One or more, joined with commas. Missing until the notifier has read it. */
   service?: string;
   /** Recent change, kept on the booking for a day. Cancelled bookings stay listed that long. */
   change?: {

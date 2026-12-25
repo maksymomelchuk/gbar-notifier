@@ -42,7 +42,7 @@ export function widgetData(schedule: Schedule, today: string) {
   return bookings && {
     updatedAt: schedule.updatedAt,
     date: today,
-    bookings: bookings.map(({ start, end, client }) => ({ start, end, client })),
+    bookings: bookings.map(({ start, end, client, service }) => ({ start, end, client, service })),
   };
 }
 

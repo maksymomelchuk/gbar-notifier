@@ -124,6 +124,8 @@ export function focusOf(today, time) {
 
 const sameStart = (items, first) => items.filter(i => i.from === first.from).map(i => i.booking);
 const names = bookings => bookings.map(b => b.client).join(' і ');
+/** Only for a client who comes alone: with two names nobody could tell whose service it is. */
+const serviceOf = bookings => (bookings.length === 1 ? bookings[0].service : undefined);
 
 /** When the last of these clients leaves; undefined if GBar gives no end time for one of them. */
 const endOf = bookings => (bookings.every(b => b.end) ? bookings.map(b => b.end).sort().at(-1) : undefined);
@@ -154,6 +156,7 @@ export function headline(day, view) {
       label: `Далі через ${duration(next.wait)}`,
       time: next.booking.start,
       name: names(next.together),
+      service: serviceOf(next.together),
       sub: current && endOf(current.together) && `Зараз ${names(current.together)}, до ${endOf(current.together)}`,
     };
   }
@@ -163,6 +166,7 @@ export function headline(day, view) {
       label: current.together.length > 1 ? 'Останні записи сьогодні' : 'Останній запис сьогодні',
       time: endOf(current.together) ? `до ${endOf(current.together)}` : `з ${current.booking.start}`,
       name: names(current.together),
+      service: serviceOf(current.together),
       then,
     };
   }

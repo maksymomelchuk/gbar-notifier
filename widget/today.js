@@ -49,6 +49,14 @@ function nameLines(bookings) {
   return others.length ? [first, others.join(' ')] : [first];
 }
 
+/** The medium widget has room for a short service if the whole name goes on one line. */
+function who(bookings) {
+  const [{ client, service }] = bookings;
+  const fits = !small && bookings.length === 1 && client.length <= 20 && service?.length <= 26;
+  if (!fits) return { names: nameLines(bookings) };
+  return { names: [client], service };
+}
+
 /** What the disc says, and who comes after that. */
 function describe(data, now) {
   const today = format(now, 'yyyy-MM-dd');
@@ -60,13 +68,13 @@ function describe(data, now) {
   if (coming.length) {
     const next = coming.filter(b => b.start === coming[0].start);
     const startsAt = new Date(now.getTime() + (minutes(next[0].start) - time) * 60 * 1000 - now.getSeconds() * 1000);
-    return { startsAt, time: next[0].start, names: nameLines(next), rest: coming.slice(next.length) };
+    return { startsAt, time: next[0].start, ...who(next), rest: coming.slice(next.length) };
   }
   const inChair = data.bookings.filter(b => minutes(b.start) <= time
     && (b.end ? minutes(b.end) : minutes(b.start) + UNKNOWN_LENGTH) > time);
   if (inChair.length) {
     const end = inChair.every(b => b.end) && inChair.map(b => b.end).sort().pop();
-    return { label: 'останній запис', time: end ? `до ${end}` : inChair[0].start, names: nameLines(inChair), rest: [] };
+    return { label: 'останній запис', time: end ? `до ${end}` : inChair[0].start, ...who(inChair), rest: [] };
   }
   return { label: 'Сьогодні', big: data.bookings.length ? ['На сьогодні', 'все'] : ['Вільний', 'день'], rest: [] };
 }
@@ -118,6 +126,7 @@ function fillDisc(stack, view) {
   if (view.big) return view.big.forEach(line => text(line, Font.blackSystemFont(24)));
   text(view.time, Font.blackSystemFont(view.time.length > 5 ? 32 : 38), COLORS.time);
   view.names.forEach(line => text(line, Font.boldSystemFont(16)));
+  if (view.service) text(view.service, Font.mediumSystemFont(13));
 }
 
 function build(data, now) {
