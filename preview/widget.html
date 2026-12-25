@@ -5,33 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Віджет</title>
   <link rel="icon" href="/icons/icon.svg">
-  <link rel="stylesheet" href="/app.css">
   <link rel="stylesheet" href="/preview/widget.css">
+  <link rel="stylesheet" href="/preview/preview.css">
+  <script src="/preview/preview.js" type="module"></script>
+  <script src="/preview/widget.js" type="module"></script>
 </head>
 <body>
   <!-- A picture of the Scriptable widget, not the widget itself. -->
-  <main>
-    <p class="caption">Малий</p>
-    <div class="widget small-size">
-      <div class="head"><b>Сьогодні</b><span>5</span></div>
-      <div class="next">
-        <span>Далі</span>
-        <b>13:30</b>
-        <span class="name">Оксана Гайова</span>
-      </div>
-      <div class="foot">потім ще 2 · 11:17</div>
-    </div>
-    <p class="caption">Середній</p>
-    <div class="widget medium-size">
-      <div class="head"><b>Сьогодні</b><span>5 записів · 11:17</span></div>
-      <ol>
-        <li class="current"><b>11:00</b><span>Марія Левчук</span></li>
-        <li><b>13:30</b><span>Оксана Гайова</span></li>
-        <li><b>15:00</b><span>Дарина Вербицька</span></li>
-        <li><b>17:00</b><span>Софія Криничко</span></li>
-      </ol>
-    </div>
-    <p class="caption"><a href="/">До розкладу</a></p>
-  </main>
+  <main id="widgets"></main>
 </body>
 </html>

@@ -1,0 +1,173 @@
+@font-face { font-family: Unbounded; src: url(/fonts/unbounded-cyrillic.woff2) format('woff2'); font-weight: 200 900; font-display: block; unicode-range: U+0301, U+0400-045F, U+0490-0491, U+2116; }
+@font-face { font-family: Unbounded; src: url(/fonts/unbounded-latin.woff2) format('woff2'); font-weight: 200 900; font-display: block; unicode-range: U+0000-00FF, U+02BB-02BC, U+2000-206F; }
+
+:root {
+  --display: Unbounded, system-ui, sans-serif;
+  --blue: #0024ce;
+  --pink: #fdc1df;
+
+  /* The page is G.Bar blue, the disc and the marks are G.Bar pink: the app icon at full size. */
+  --bg: var(--blue);
+  --text: #ffffff;
+  --muted: #cdd5ff;
+  --accent: var(--pink);
+  --on-accent: var(--blue);
+  --surface: #1a3ada;
+  --field: #8fa1ff;
+  --line: transparent;
+  --soft: var(--pink);
+  --on-soft: var(--blue);
+  --link: var(--pink);
+  --danger: #ffd3cc;
+  --on-danger: #7a0f1d;
+  --sheet: #0a2ad0;
+  --art: #1a3ada;
+  --art-slot: #3f5ae6;
+  --toast: #ffffff;
+  --on-toast: var(--blue);
+
+  --dome: var(--pink);
+  --ink: #0a1c8f;
+  --ink-soft: #37429b;
+  --card: #ffffff;
+  --card-next: var(--blue);
+  --on-next: #ffffff;
+  --on-next-soft: #ffd3e8;
+  --fill: #ffe0ef;
+  --selected: var(--pink);
+  --on-selected: var(--blue);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    /* At night the two swap places: the page goes dark, the disc turns blue and glows. */
+    --bg: #050818;
+    --surface: #131a3d;
+    --field: #6473c4;
+    --muted: #a9b3e6;
+    --sheet: #131a3d;
+    --art: #0f1637;
+    --art-slot: #222c5e;
+    --danger: #ff9f9f;
+    --on-danger: #3d0610;
+    --dome: linear-gradient(#1531d8, #0a1a86 420px, #081360);
+    --ink: #ffffff;
+    --ink-soft: #dbe1ff;
+    --card: rgb(255 255 255 / 0.11);
+    --card-next: var(--pink);
+    --on-next: #0a1566;
+    --on-next-soft: #2b348c;
+    --fill: rgb(253 193 223 / 0.15);
+  }
+}
+
+/* ---------- header and days ---------- */
+
+.top h1 { font-size: 21px; font-weight: 600; }
+.top p { font-size: 15px; color: var(--muted); }
+.to-today { color: var(--pink); }
+.days { margin-bottom: 6px; }
+.days { margin-inline: 8px; }
+.days button { min-height: 80px; }
+.days small { color: var(--muted); }
+.days b { font: 600 16px/42px var(--display); letter-spacing: -0.03em; transition: color 0.2s; }
+.days .count { color: var(--muted); font-weight: 600; }
+.days [aria-pressed='true'] b { color: var(--on-selected); }
+.days [aria-pressed='true'] :is(small, .count) { color: #fff; }
+.days .today:not([aria-pressed='true']) b { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; text-decoration-color: var(--pink); }
+.thumb::before { content: ''; position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px; border-radius: 50%; background: var(--selected); }
+.has-change::after {
+  content: ''; position: absolute; top: 18px; right: 1px; width: 11px; height: 11px; border-radius: 50%;
+  background: #fff; border: 2.5px solid var(--bg); box-sizing: content-box;
+}
+.has-change.arrived::after { animation: pop 0.6s 0.2s var(--spring) backwards; }
+
+.notice { background: #fff; color: #0a1c8f; }
+.change { background: rgb(255 255 255 / 0.15); color: #fff; }
+.change .tag { color: var(--pink); }
+.change.arrived { animation: pop 0.6s var(--spring) backwards; }
+
+/* ---------- the disc ---------- */
+
+.page { padding-top: 4px; }
+.dome {
+  min-height: 100%;
+  padding: 34px 16px calc(var(--below) + 28px);
+  background: var(--dome); color: var(--ink);
+  border-radius: 50% 50% 0 0 / 104px 104px 0 0;
+  transform-origin: 50% 0;
+  animation: sunrise 0.75s var(--glide) backwards;
+}
+@keyframes sunrise { from { transform: translateY(70%); border-radius: 50% 50% 0 0 / 300px 300px 0 0; } }
+
+.hero { text-align: center; padding: 0 6px 24px; }
+.hero > * { animation: settle 0.5s calc(0.25s + var(--n, 0) * 0.07s) var(--glide) backwards; }
+.hero > :nth-child(2) { --n: 1; }
+.hero > :nth-child(3) { --n: 2; }
+.hero > :nth-child(4) { --n: 3; }
+@keyframes settle { from { transform: translateY(22px); opacity: 0; } }
+.hero .label { font-weight: 650; font-size: 16px; }
+.hero .time { font: 700 68px/1.08 var(--display); letter-spacing: -0.06em; margin-left: -0.05em; }
+.hero .time span { display: block; font-size: 24px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.2; }
+.is-last .time { font-size: 50px; line-height: 1.2; }
+.hero .name { font: 600 22px/1.2 var(--display); letter-spacing: -0.03em; text-wrap: balance; overflow-wrap: anywhere; }
+.hero .big { font: 700 30px/1.12 var(--display); letter-spacing: -0.045em; padding: 26px 24px 6px; text-wrap: balance; }
+.then { margin-top: 18px; background: var(--card-next); color: var(--on-next); }
+.then small { color: var(--on-next-soft); }
+.then b { font-family: var(--display); font-size: 18px; letter-spacing: -0.04em; }
+.hero .sub { margin-top: 8px; font-size: 16px; color: var(--ink-soft); text-wrap: balance; }
+
+/* ---------- bookings ---------- */
+
+.list { display: grid; gap: 8px; }
+.booking {
+  position: relative; overflow: hidden;
+  display: flex; align-items: center; gap: 14px;
+  min-height: 68px; padding: 11px 14px 11px 18px;
+  background: var(--card); border-radius: 26px;
+  animation: settle 0.5s calc(0.35s + var(--order) * 0.05s) var(--glide) backwards;
+}
+.booking > * { position: relative; }
+.booking .time { width: 74px; flex: none; }
+.booking .time b { display: block; font: 650 19px/1.2 var(--display); letter-spacing: -0.05em; }
+.booking .time span { font-size: 15px; color: var(--ink-soft); }
+.who { flex: 1; min-width: 0; }
+.who strong { display: block; font-size: 18px; line-height: 1.2; font-weight: 650; }
+.who span { display: block; font-size: 15px; color: var(--ink-soft); }
+
+.booking.next { background: var(--card-next); color: var(--on-next); }
+.booking.next :is(.time, .who) span { color: var(--on-next-soft); }
+.booking.current::before {
+  content: ''; position: absolute; inset: 0; background: var(--fill);
+  transform: scaleX(var(--elapsed)); transform-origin: 0 0;
+  animation: pour 1.1s 0.7s var(--glide) backwards;
+}
+@keyframes pour { from { transform: scaleX(0); } }
+.booking.past { min-height: 44px; padding-block: 4px; background: none; }
+.booking.past .time span { display: none; }
+.booking.past :is(.time b, strong) { font-size: 16px; font-weight: 500; color: var(--ink-soft); }
+.booking.past svg { width: 20px; color: var(--ink-soft); }
+
+.booking .tag { background: var(--ink); color: #fff; }
+.booking .tag.changed { background: none; color: inherit; box-shadow: inset 0 0 0 2px currentColor; }
+.booking.cancelled { background: none; box-shadow: inset 0 0 0 1.5px var(--ink-soft); }
+.booking.cancelled :is(b, strong) { font-weight: 500; color: var(--ink-soft); }
+.booking.cancelled .tag { background: none; color: inherit; padding-inline: 0; }
+@media (prefers-color-scheme: dark) { .booking .tag.new { background: var(--pink); color: #0a1566; } }
+
+.arrived.booking { animation: pop 0.7s 0.3s var(--spring) backwards; }
+@keyframes pop { from { transform: scale(0.6); opacity: 0; } }
+.spot { animation: nod 0.9s 0.35s var(--glide) !important; }
+@keyframes nod { 30% { transform: scale(1.05); } 60% { transform: scale(0.99); } }
+
+/* ---------- other screens ---------- */
+
+.step h1 { font-size: 27px; font-weight: 650; letter-spacing: -0.045em; line-height: 1.16; }
+.sign-in .logo { width: 220px; height: 220px; border-radius: 50%; margin: -40px 0 -30px -50px; animation: pop 0.7s var(--spring) backwards; }
+/* The icon's own blue would show as a second disc on the dark page. */
+@media (prefers-color-scheme: dark) { .sign-in .logo { width: 120px; height: 120px; margin: 6px 0 10px; } }
+.settings-top h1 { font-size: 21px; }
+.group h2 { font-family: inherit; }
+.push-art { background: #fff; }
+.push-art strong { color: #0a1c8f; }
+.push-art span { color: #37429b; }
+dialog h2 { font-size: 20px; letter-spacing: -0.03em; }

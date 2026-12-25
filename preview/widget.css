@@ -1,20 +1,68 @@
-html { background: linear-gradient(160deg, #7f9db5, #40566b); min-height: 100%; }
-main { display: grid; justify-items: center; align-content: start; gap: 12px; padding-top: calc(env(safe-area-inset-top) + 24px); }
-.caption { color: #fff; font-weight: 600; margin-top: 14px; }
-.caption a { color: #fff; display: inline-block; padding: 12px; }
+:root { color-scheme: light dark; font: 16px/1.25 -apple-system, system-ui, sans-serif; }
+* { box-sizing: border-box; margin: 0; }
+html { min-height: 100%; background: linear-gradient(165deg, #d9c7e8, #8fa3d8 55%, #4d5fa8); }
+@media (prefers-color-scheme: dark) { html { background: linear-gradient(165deg, #2a2040, #1a2348 55%, #0b1026); } }
+main { display: grid; gap: 22px; justify-content: center; padding: calc(env(safe-area-inset-top) + 56px) 0 90px; }
 /* Widget sizes on a 393 pt wide iPhone. */
-.widget { height: 158px; border-radius: 24px; padding: 14px 16px; background: var(--surface); display: flex; flex-direction: column; }
-.small-size { width: 158px; }
-.medium-size { width: 338px; }
-.head { display: flex; justify-content: space-between; align-items: baseline; font-size: 15px; }
-.head b { color: var(--accent); }
-.head span, .foot { color: var(--muted); font-size: 13px; }
-.next { margin: auto 0; }
-.next > * { display: block; }
-.next span:first-child { font-size: 13px; color: var(--muted); }
-.next b { font-size: 30px; line-height: 1.1; font-variant-numeric: tabular-nums; }
-.name { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.widget ol { display: grid; margin: auto -8px -4px; font-size: 15px; }
-.widget li { display: flex; gap: 12px; padding: 3px 8px; border-radius: 7px; }
-.widget li b { width: 44px; font-variant-numeric: tabular-nums; }
-.widget .current { background: var(--accent-soft); }
+.home { display: flex; justify-content: space-between; width: 338px; }
+.widget { position: relative; overflow: hidden; height: 158px; border-radius: 26px; padding: 15px 16px 13px; display: flex; }
+.small-size { width: 158px; flex-direction: column; }
+.medium-size { width: 338px; gap: 18px; }
+.caption { text-align: center; color: #fff; font-size: 12px; margin-top: 6px; }
+.apps { width: 150px; display: grid; grid-template-columns: 1fr 1fr; gap: 26px 26px; align-content: start; }
+.apps i { aspect-ratio: 1; border-radius: 15px; background: rgb(255 255 255 / 0.28); }
+.left { width: 134px; flex: none; }
+.right { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.widget > * { position: relative; }
+.widget .disc { position: absolute; display: none; }
+.label { font-size: 13px; font-weight: 600; white-space: nowrap; }
+.time { display: block; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.name span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.foot { margin-top: auto; font-size: 12px; white-space: nowrap; }
+ol { list-style: none; padding: 0; margin-top: 5px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; font-size: 14px; }
+li { display: flex; gap: 8px; }
+li span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+li b { font-variant-numeric: tabular-nums; }
+
+/* Афіша: heavy system font, because Scriptable cannot load Unbounded. */
+[data-look='poster'] .widget { background: #0024ce; color: #0a1c8f; }
+[data-look='poster'] .disc { display: block; background: #fdc1df; border-radius: 50%; width: 236px; height: 236px; left: -39px; top: 14px; }
+[data-look='poster'] .medium-size .disc { left: -58px; top: -39px; }
+[data-look='poster'] .small-size { text-align: center; padding-top: 28px; padding-inline: 8px; }
+[data-look='poster'] .time { font-size: 38px; font-weight: 900; letter-spacing: -0.03em; }
+[data-look='poster'] .name { font-size: 16px; font-weight: 700; line-height: 1.15; }
+[data-look='poster'] .left { padding-top: 18px; width: 140px; }
+[data-look='poster'] .right { color: #fff; padding-left: 26px; }
+[data-look='poster'] .right .foot { color: #cdd5ff; }
+@media (prefers-color-scheme: dark) {
+  [data-look='poster'] .widget { background: #050818; color: #fff; }
+  [data-look='poster'] .disc { background: #1531d8; }
+  [data-look='poster'] .time { color: #fdc1df; }
+}
+
+/* Світло: rounded system font on the light of the day. */
+[data-look='light'] .widget { font-family: ui-rounded, system-ui; background: linear-gradient(135deg, #ffcf96, #ffaac9 55%, #c9b2fb); color: #2c1338; }
+[data-look='light'] .time { font-size: 42px; font-weight: 800; letter-spacing: -0.03em; }
+[data-look='light'] .name { font-size: 18px; font-weight: 700; line-height: 1.1; }
+[data-look='light'] ol { gap: 4px; margin: 5px -6px 0 0; }
+[data-look='light'] li { padding: 4px 9px; border-radius: 12px; background: rgb(255 255 255 / 0.5); }
+@media (prefers-color-scheme: dark) {
+  [data-look='light'] .widget { background: linear-gradient(135deg, #8a4a1c, #92294f 55%, #46309c); color: #fff2ec; }
+  [data-look='light'] li { background: rgb(255 255 255 / 0.16); }
+}
+
+/* Журнал: Georgia, the serif every iPhone has. */
+[data-look='journal'] .widget { background: #fdc1df; color: #1d1029; }
+[data-look='journal'] .small-size { flex-direction: column; }
+[data-look='journal'] .time { font-size: 17px; font-weight: 700; margin-top: 1px; }
+[data-look='journal'] .name { font: 25px/1.04 Georgia, serif; letter-spacing: -0.03em; margin-top: 10px; }
+[data-look='journal'] .medium-size { background: linear-gradient(90deg, #fdc1df 49%, #fff 49%); }
+[data-look='journal'] .right { padding-left: 12px; }
+[data-look='journal'] ol { font-size: 15px; gap: 6px; }
+[data-look='journal'] li span { font-family: Georgia, serif; }
+[data-look='journal'] li b { font-size: 13px; line-height: 20px; }
+@media (prefers-color-scheme: dark) {
+  [data-look='journal'] .small-size { background: #f3b3d3; }
+  [data-look='journal'] .medium-size { background: linear-gradient(90deg, #f3b3d3 49%, #1d1229 49%); }
+  [data-look='journal'] .right { color: #fdeef5; }
+}

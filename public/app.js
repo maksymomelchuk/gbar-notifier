@@ -1,52 +1,17 @@
-// window.PREVIEW exists only in the local preview: it forces a screen, a data state and a layout.
-const PREVIEW = window.PREVIEW;
+import { h, icon, plural } from './kit.js';
+import { showSchedule, openToday } from './schedule.js';
 
-const DAYS = ['неділя', 'понеділок', 'вівторок', 'середа', 'четвер', 'пʼятниця', 'субота'];
-const DAYS_SHORT = ['Нд', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
-const MONTHS = [
-  'січня', 'лютого', 'березня', 'квітня', 'травня', 'червня',
-  'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня',
-];
-const CHANGE_LABELS = { new: 'Новий', changed: 'Змінено', cancelled: 'Скасовано' };
+// window.PREVIEW exists only in the local preview: it forces a screen, a data state and a design.
+const PREVIEW = window.PREVIEW;
+const look = await import(`./looks/${PREVIEW?.look ?? 'poster'}.js`);
+
 const SAVED_KEY = 'schedule';
-const STALE_AFTER_MIN = 30;
-// Assumed length, in minutes, of a booking without an end time.
-const UNKNOWN_LENGTH = 60;
+const TODAY_AGAIN_AFTER_MIN = 10;
 
 const root = document.getElementById('app');
 const toastBox = document.getElementById('toast');
 
 // ---------- helpers ----------
-
-function h(tag, props = {}, ...children) {
-  const el = document.createElement(tag);
-  for (const [key, value] of Object.entries(props)) {
-    if (value === undefined || value === false) continue;
-    if (key.startsWith('on')) el.addEventListener(key.slice(2), value);
-    else el.setAttribute(key, value === true ? '' : value);
-  }
-  el.append(...children.flat().filter(child => child !== undefined && child !== null && child !== false));
-  return el;
-}
-
-function icon(name) {
-  const paths = {
-    gear: 'M4 7h9M17 7h3M4 17h3M11 17h9M13 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
-    back: 'M15 5l-7 7 7 7',
-    next: 'M9 5l7 7-7 7',
-    share: 'M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2',
-    plus: 'M4 4h16v16H4zM12 8v8M8 12h8',
-    open: 'M7 3h10v18H7zM11 18h2',
-    bell: 'M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4',
-  };
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('aria-hidden', 'true');
-  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  path.setAttribute('d', paths[name]);
-  svg.append(path);
-  return svg;
-}
 
 let toastTimer;
 function toast(text) {
@@ -61,50 +26,10 @@ function show(...children) {
   window.scrollTo(0, 0);
 }
 
-const kyivParts = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit',
-  hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-});
-
-function kyiv(at) {
-  const p = Object.fromEntries(kyivParts.formatToParts(at).map(({ type, value }) => [type, value]));
-  return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
-}
-
-const utc = date => new Date(`${date}T12:00:00Z`);
-const daysBetween = (from, to) => Math.round((utc(to) - utc(from)) / 86_400_000);
-const dayAndMonth = date => `${utc(date).getUTCDate()} ${MONTHS[utc(date).getUTCMonth()]}`;
-const weekday = date => DAYS[utc(date).getUTCDay()];
-const capital = text => text[0].toUpperCase() + text.slice(1);
-const minutes = time => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
-
-function dayName(date, today) {
-  return ['Сьогодні', 'Завтра'][daysBetween(today, date)] ?? capital(weekday(date));
-}
-
-function plural(n, one, few, many) {
-  const last = n % 10;
-  const teen = n % 100 >= 11 && n % 100 <= 14;
-  if (last === 1 && !teen) return `${n}\u00a0${one}`;
-  if (last >= 2 && last <= 4 && !teen) return `${n}\u00a0${few}`;
-  return `${n}\u00a0${many}`;
-}
-
-const endMinutes = b => (b.end ? minutes(b.end) : minutes(b.start) + UNKNOWN_LENGTH);
-const countLabel = n => (n ? plural(n, 'запис', 'записи', 'записів') : 'Немає записів');
-const active = day => day.bookings.filter(b => b.change?.kind !== 'cancelled');
-
-function age(from, now) {
-  const min = Math.max(1, Math.round((now - from) / 60_000));
-  if (min < 60) return `${plural(min, 'хвилину', 'хвилини', 'хвилин')} тому`;
-  if (min < 24 * 60) return `${plural(Math.floor(min / 60), 'годину', 'години', 'годин')} тому`;
-  return `${plural(Math.floor(min / 1440), 'день', 'дні', 'днів')} тому`;
-}
-
 // ---------- data ----------
 
 async function loadSchedule() {
-  const query = PREVIEW ? `?state=${PREVIEW.state}` : '';
+  const query = PREVIEW ? `?${new URLSearchParams({ state: PREVIEW.state, at: PREVIEW.at })}` : '';
   try {
     const res = await fetch(`/api/schedule${query}`);
     if (res.status === 401) return { signedOut: true };
@@ -122,30 +47,17 @@ async function loadSchedule() {
 
 // ---------- schedule ----------
 
-let selectedDate;
-
 async function scheduleScreen() {
   const { schedule, offline, signedOut } = await loadSchedule();
   if (signedOut) return signInScreen();
   if (!schedule) return noDataScreen();
-
-  // `now` is sent only by the preview, which freezes the clock.
-  const now = schedule.now ? new Date(schedule.now) : new Date();
-  const today = kyiv(now).date;
-  const view = {
-    now,
-    today,
-    time: kyiv(now).time,
-    updatedAt: new Date(schedule.updatedAt),
-    // A saved schedule may start on an earlier day.
-    days: schedule.days.filter(day => day.date >= today),
-    offline,
-  };
-  if (!view.days.some(day => day.date === today)) return noDataScreen();
-  if (!view.days.some(day => day.date === selectedDate)) selectedDate = today;
-
-  if (PREVIEW?.layout === 'day') dayLayout(view);
-  else listLayout(view);
+  showSchedule(root, {
+    schedule, offline, look,
+    // `now` is sent only by the preview, which may show a daytime hour at night.
+    offset: schedule.now ? new Date(schedule.now) - Date.now() : 0,
+    onSettings: settingsScreen,
+    onNoData: noDataScreen,
+  });
 }
 
 function noDataScreen() {
@@ -154,178 +66,6 @@ function noDataScreen() {
       h('h1', {}, 'Немає звʼязку'),
       h('p', {}, 'Збереженого розкладу на цьому телефоні ще немає. Перевірте інтернет і спробуйте знову.'),
       h('button', { class: 'primary', onclick: scheduleScreen }, 'Спробувати знову')));
-}
-
-function settingsButton() {
-  return h('button', { class: 'icon-button', 'aria-label': 'Налаштування', onclick: settingsScreen }, icon('gear'));
-}
-
-function freshness({ updatedAt, now, today, offline }) {
-  const at = kyiv(updatedAt);
-  const when = at.date === today ? `о ${at.time}` : `${dayAndMonth(at.date)} о ${at.time}`;
-  if (offline) {
-    return h('p', { class: 'notice', role: 'status' },
-      h('strong', {}, 'Немає звʼязку. '), `Розклад збережено ${when}, ${age(updatedAt, now)}.`);
-  }
-  if (now - updatedAt > STALE_AFTER_MIN * 60_000) {
-    return h('p', { class: 'notice', role: 'status' },
-      h('strong', {}, 'GBar не відповідає. '), `Останнє оновлення ${when}, ${age(updatedAt, now)}.`);
-  }
-}
-
-/** Recent changes on other days would otherwise be below the fold or behind a tab. */
-function changesStrip({ days, today }, visibleDate, goTo) {
-  const changes = days
-    .filter(day => day.date !== visibleDate)
-    .flatMap(day => day.bookings.filter(b => b.change).map(b => ({ ...b, date: day.date })));
-  if (!changes.length) return;
-  return h('div', { class: 'changes' }, changes.map(b =>
-    h('button', { class: `change-link ${b.change.kind}`, onclick: () => goTo(b.date) },
-      h('span', { class: 'tag' }, CHANGE_LABELS[b.change.kind]),
-      h('span', { class: 'grow' }, `${b.date === today ? 'Сьогодні' : capital(weekday(b.date))}, ${b.start} · ${b.client}`),
-      icon('next'))));
-}
-
-function wasText(booking, date) {
-  const was = booking.change?.was;
-  if (!was) return;
-  return was.date === date ? `Було о ${was.start}` : `Було ${dayAndMonth(was.date)} о ${was.start}`;
-}
-
-function timing(booking, day, view) {
-  if (day.date !== view.today || booking.change?.kind === 'cancelled') return '';
-  const now = minutes(view.time);
-  if (endMinutes(booking) <= now) return 'past';
-  return booking.end && minutes(booking.start) <= now ? 'current' : '';
-}
-
-function bookingRow(booking, day, view) {
-  const kind = booking.change?.kind;
-  const when = timing(booking, day, view);
-  const was = wasText(booking, day.date);
-  return h('li', { class: ['booking', kind, when].filter(Boolean).join(' ') },
-    h('div', { class: 'time' },
-      h('span', { class: 'start' }, booking.start),
-      booking.end && h('span', { class: 'end' }, booking.end)),
-    h('div', { class: 'who' },
-      h('span', { class: 'client' }, booking.client),
-      booking.service && h('span', { class: 'service' }, booking.service),
-      was && h('span', { class: 'was' }, was)),
-    kind ? h('span', { class: 'tag' }, CHANGE_LABELS[kind])
-      : when === 'current' && h('span', { class: 'tag now' }, 'Зараз'));
-}
-
-function emptyDay(day, view) {
-  const next = view.days.find(d => d.date > day.date && active(d).length);
-  return h('div', { class: 'empty' },
-    h('strong', {}, day.date === view.today ? 'Сьогодні записів немає' : 'Записів немає'),
-    next && h('span', {},
-      `Наступний: ${dayName(next.date, view.today).toLowerCase()} о ${active(next)[0].start}, ${active(next)[0].client}`));
-}
-
-// Layout "list": one scroll, today first, then every following day.
-function listLayout(view) {
-  const [today, ...rest] = view.days;
-  const goTo = date => document.getElementById(`day-${date}`)
-    .scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-
-  show(
-    h('header', { class: 'top' },
-      h('div', { class: 'grow' },
-        h('h1', {}, 'Сьогодні'),
-        h('p', {}, `${capital(weekday(today.date))}, ${dayAndMonth(today.date)} · ${countLabel(active(today).length).toLowerCase()}`)),
-      settingsButton()),
-    ...[freshness(view), changesStrip(view, today.date, goTo)].filter(Boolean),
-    today.bookings.length
-      ? h('ul', { class: 'bookings today' }, today.bookings.map(b => bookingRow(b, today, view)))
-      : emptyDay(today, view),
-    ...rest.map(day => h('section', { class: 'day', id: `day-${day.date}` },
-      h('h2', {},
-        h('span', {}, dayName(day.date, view.today)),
-        h('small', {}, `${daysBetween(view.today, day.date) === 1 ? `${weekday(day.date)}, ` : ''}${dayAndMonth(day.date)}`),
-        h('small', { class: 'count' }, countLabel(active(day).length))),
-      day.bookings.length > 0 && h('ul', { class: 'bookings' }, day.bookings.map(b => bookingRow(b, day, view))))),
-    updatedLine(view));
-}
-
-// Layout "day": one day at a time on an hour scale, days are switched at the top.
-const HOUR = 50;
-
-function dayLayout(view) {
-  const day = view.days.find(d => d.date === selectedDate);
-  const select = date => {
-    selectedDate = date;
-    dayLayout(view);
-  };
-
-  show(
-    h('header', { class: 'top' },
-      h('div', { class: 'grow' },
-        h('h1', {}, dayName(day.date, view.today)),
-        h('p', {}, `${daysBetween(view.today, day.date) < 2 ? `${capital(weekday(day.date))}, ` : ''}${dayAndMonth(day.date)} · ${countLabel(active(day).length).toLowerCase()}`)),
-      settingsButton()),
-    h('nav', { class: 'days', 'aria-label': 'Дні' }, view.days.map(d =>
-      h('button', {
-        class: d.bookings.some(b => b.change) ? 'has-change' : undefined,
-        'aria-pressed': String(d.date === day.date),
-        'aria-label': `${dayName(d.date, view.today)}, ${dayAndMonth(d.date)}, ${countLabel(active(d).length)}`,
-        onclick: () => select(d.date),
-      },
-        h('small', {}, DAYS_SHORT[utc(d.date).getUTCDay()]),
-        h('b', {}, String(utc(d.date).getUTCDate())),
-        h('small', { class: 'count' }, active(d).length ? String(active(d).length) : '–')))),
-    ...[freshness(view), changesStrip(view, day.date, select)].filter(Boolean),
-    day.bookings.length ? hourScale(day, view) : emptyDay(day, view),
-    updatedLine(view));
-}
-
-function hourScale(day, view) {
-  const items = day.bookings.map(booking => ({
-    booking,
-    from: minutes(booking.start),
-    to: endMinutes(booking),
-  }));
-  const first = Math.min(9, ...items.map(i => Math.floor(i.from / 60)));
-  const last = Math.max(18, ...items.map(i => Math.ceil(i.to / 60)));
-  const y = min => `${((min - first * 60) / 60) * HOUR}px`;
-
-  const scale = h('div', { class: 'scale' });
-  scale.style.height = y(last * 60);
-  for (let hour = first; hour <= last; hour++) {
-    const line = h('div', { class: 'hour' }, h('span', {}, `${hour}:00`));
-    line.style.top = y(hour * 60);
-    scale.append(line);
-  }
-  if (day.date === view.today && minutes(view.time) >= first * 60 && minutes(view.time) <= last * 60) {
-    const line = h('div', { class: 'now-line' }, h('span', {}, view.time));
-    line.style.top = y(minutes(view.time));
-    scale.append(line);
-  }
-
-  const list = h('ul', {});
-  for (const item of items) {
-    const { booking, from, to } = item;
-    const clashes = items.filter(other => other.from < to && from < other.to);
-    const kind = booking.change?.kind;
-    const was = wasText(booking, day.date);
-    const block = h('li', { class: ['block', kind, timing(booking, day, view)].filter(Boolean).join(' ') },
-      h('span', { class: 'client' }, booking.client),
-      h('span', { class: 'service' },
-        [booking.end ? `${booking.start}–${booking.end}` : booking.start, was?.toLowerCase() ?? booking.service].filter(Boolean).join(' · ')),
-      kind && h('span', { class: 'tag' }, CHANGE_LABELS[kind]));
-    block.style.top = y(from);
-    block.style.height = `${((to - from) / 60) * HOUR - 3}px`;
-    block.style.setProperty('--lane', String(clashes.indexOf(item)));
-    block.style.setProperty('--lanes', String(clashes.length));
-    list.append(block);
-  }
-  scale.append(list);
-  return scale;
-}
-
-function updatedLine({ updatedAt, offline }) {
-  if (offline) return '';
-  return h('p', { class: 'updated' }, `Оновлено о ${kyiv(updatedAt).time}`);
 }
 
 // ---------- sign-in and first setup ----------
@@ -360,7 +100,7 @@ function signInScreen(message = '') {
   };
 
   show(
-    h('form', { class: 'step', onsubmit: submit },
+    h('form', { class: 'step sign-in', onsubmit: submit },
       h('img', { src: '/icons/icon.svg', alt: '', class: 'logo' }),
       h('h1', {}, 'Мій розклад'),
       h('p', {}, 'Введіть пароль один раз, далі телефон його памʼятатиме.'),
@@ -377,7 +117,9 @@ function installScreen() {
   const step = (name, title, text) => h('li', {}, h('span', { class: 'badge' }, icon(name)),
     h('div', {}, h('strong', {}, title), h('span', {}, text)));
   show(
-    h('section', { class: 'step' },
+    h('section', { class: 'step install' },
+      h('div', { class: 'home-art', 'aria-hidden': 'true' },
+        Array.from({ length: 8 }, (_, i) => (i === 5 ? h('img', { src: '/icons/icon.svg', alt: '' }) : h('i', {})))),
       h('h1', {}, 'Додайте розклад на початковий екран'),
       h('p', {}, 'Так він відкриватиметься як застосунок і зможе надсилати сповіщення.'),
       h('ol', { class: 'guide' },
@@ -397,7 +139,9 @@ function notificationsScreen({ denied } = {}) {
   }
   show(
     h('section', { class: 'step' },
-      h('span', { class: 'badge big' }, icon('bell')),
+      h('div', { class: 'push-art', 'aria-hidden': 'true' },
+        h('img', { src: '/icons/icon.svg', alt: '' }),
+        h('div', {}, h('strong', {}, 'Новий запис'), h('span', {}, 'Завтра о 14:30'))),
       h('h1', {}, 'Увімкніть сповіщення'),
       h('ul', { class: 'plain' },
         h('li', {}, 'Новий, змінений або скасований запис: одразу'),
@@ -476,12 +220,20 @@ const previewScreens = {
 };
 
 function start() {
-  if (PREVIEW) return (previewScreens[PREVIEW.state] ?? scheduleScreen)();
+  if (PREVIEW) {
+    (previewScreens[PREVIEW.state] ?? scheduleScreen)();
+    window.addEventListener('preview-reload', scheduleScreen);
+    return;
+  }
   // Safari and the Home Screen app don't share sign-in, so signing in before installing is wasted.
   if (isIPhone && !isInstalled) return installScreen();
   scheduleScreen();
+  let hiddenAt = 0;
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && root.querySelector('.days, .day')) scheduleScreen();
+    if (document.hidden) return void (hiddenAt = Date.now());
+    if (!root.querySelector('.shell')) return;
+    if (Date.now() - hiddenAt > TODAY_AGAIN_AFTER_MIN * 60_000) openToday();
+    scheduleScreen();
   });
 }
 
