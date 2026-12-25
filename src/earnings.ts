@@ -12,7 +12,7 @@ const RETRY_AFTER_MS = 29 * 60 * 1000;
 const TOLERANCE = 1;
 
 /** GBar puts the category right after the name, with only a space between them. */
-const CATEGORIES = ['Макіяж', 'Брови та вії'];
+const CATEGORIES = ['Макіяж', 'Брови та вії', 'Дитячий макіяж', 'Додаткові матеріали'];
 const PRODUCT_LABEL = 'Процент от продаж';
 const MONTHS = [
   'січень', 'лютий', 'березень', 'квітень', 'травень', 'червень',
@@ -96,7 +96,7 @@ export function parseSalary(html: string): EarningsRow[] {
     if ($row.hasClass('worker-balance-salary-paid')) continue;
 
     const isService = !$row.attr('class')?.trim() && $row.find('.service_name').length > 0;
-    const isProduct = $row.hasClass('worker-balance-salary') && $row.hasClass('roll') && $row.text().includes(PRODUCT_LABEL);
+    const isProduct = $row.hasClass('worker-balance-salaryroll') && $row.text().includes(PRODUCT_LABEL);
     const cells = cellTexts($, $row);
     const date = parseDate(cells[header.indexOf('Дата')] ?? '');
     const pay = parseAmount($row.find('.salary_value').first().text());

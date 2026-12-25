@@ -195,11 +195,14 @@ function chart(view) {
     h('div', { class: 'ticks', 'aria-hidden': 'true' }, view.days.map(({ day }) => h('span', {}, day % 7 === 1 ? String(day) : ''))));
 }
 
+/** "Моделювання+фарбування" may continue on the next line after the plus, which browsers don't do themselves. */
+const breakable = name => name.replaceAll('+', '+\u200b');
+
 function sources(view) {
   const top = view.sources[0].pay;
   const row = ({ name, pay, quantity }) => {
     const el = h('li', { class: 'source' },
-      h('div', { class: 'who' }, h('strong', {}, name), h('small', {}, times(quantity))),
+      h('div', { class: 'who' }, h('strong', {}, breakable(name)), h('small', {}, times(quantity))),
       h('b', {}, money(pay)));
     el.style.setProperty('--v', pay > 0 ? pay / top : 0);
     return el;

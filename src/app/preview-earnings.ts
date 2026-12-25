@@ -1,14 +1,14 @@
 import { addDays, kyivDate, kyivInstant, kyivTime, previousMonthStart } from './dates';
 import { Earnings, EarningsRow } from './types';
 
-// Invented services and amounts, only the kind of work is real. [name, pay, how often]
+// Invented amounts; some of GBar's real names are this long. [name, pay, how often]
 const SERVICES: [string, number, number][] = [
-  ['Вечірній ТОП', 780, 5],
-  ['Денний ТОП', 590, 5],
-  ['Ламінування вій', 460, 4],
-  ['Моделювання брів', 240, 9],
+  ['Ламінування/фарбування вій/брів паралельно ТОП', 780, 5],
+  ['Ламі Сет (ламінування брів + ламінування вій)', 590, 5],
+  ['Вечірній ТОП', 460, 4],
+  ['Моделювання+фарбування брів ТОП', 240, 9],
   ['Фарбування брів або вій', 190, 8],
-  ['Довготривала укладка брів', 380, 3],
+  ['Lips Wax Strips', 380, 3],
   ['Нарощування вій, ефект 2D', 640, 2],
   ['Зняття нарощених вій', 120, 1],
 ];

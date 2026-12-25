@@ -50,8 +50,8 @@ async function fakeGBar() {
     const rows = shown.map(({ date, service, category = 'Макіяж', pay, quantity = 1, product, payout, rowClass }, i) => {
       const [year, month, day] = date.split('-');
       const named = `${Number(day)} ${SALARY_MONTHS[month - 1]} ${year} 13:30`;
-      const [kind, when, name] = product ? ['worker-balance-salary roll', named, `<div>Процент от продаж</div><div>${product} []</div>`]
-        : payout ? ['worker-balance-salary worker-balance-salary-paid', named, '<div>Выплата</div><div>PID: 77</div>']
+      const [kind, when, name] = product ? ['worker-balance-salaryroll', named, `<div>Процент от продаж</div><div>${product} []</div>`]
+        : payout ? ['worker-balance-salary-paid', named, '<div>Выплата</div><div>PID: 77</div>']
           : [rowClass, `<span class="salary_date_accrued">${day}.${month}.${year} 13:30:00</span>`, `<div class="service_name">${service}\n <span>${category}</span></div>`];
       return `<tr${kind ? ` class="${kind}"` : ''}><td>${9000 + i}</td><td>${when}</td><td><span class="salary_value">${pay}</span></td>
         <td>${quantity}</td><td>${name}</td><td>Клієнтка Таємна</td><td>Test Studio</td><td>${pay * 2} (50%)</td></tr>`;
