@@ -26,6 +26,33 @@ function check(name, options, run) {
 }
 
 describe('notifier', { concurrency: 8 }, () => {
+  // The longest one first, the others run beside it.
+  check('a long outage: an alert after 5 failures, then every 6 hours, and a line when it is over', {}, async box => {
+    const notifier = await box.startNotifier();
+    const alerts = () => box.telegram.to('maksym').filter(text => /Помилка скрапера|знову/.test(text));
+    const outage = async times => {
+      for (const time of times) await box.poll(notifier, `2026-12-25T${time}:00Z`);
+    };
+    box.gbar.page = () => 500;
+    await outage(['10:05', '10:10', '10:15', '10:20']);
+    assert.equal(alerts().length, 0);
+    await outage(['10:25', '10:30', '16:20']);
+    assert.equal(alerts().length, 1);
+    await outage(['16:30']);
+    assert.equal(alerts().length, 2);
+
+    box.gbar.page = undefined;
+    await outage(['16:35', '16:40']);
+    assert.equal(alerts().length, 3);
+    assert.match(alerts()[2], /GBar знову/);
+    // The working session was put away during the outage and is saved again.
+    assert.equal(box.readData('session.json').cookieString, 'gbar_session=good');
+    await notifier.stop();
+    await box.startNotifier();
+    assert.equal(box.gbar.logins, 0);
+    assert.deepEqual(box.telegram.to('hers'), []);
+  });
+
   check('announces new, changed and cancelled bookings once', {}, async box => {
     const notifier = await box.startNotifier();
     assert.deepEqual(box.telegram.to('hers'), []);
@@ -207,6 +234,44 @@ describe('notifier', { concurrency: 8 }, () => {
     assert.deepEqual(box.telegram.to('hers'), []);
     await box.poll(notifier, '2026-12-25T18:05:00Z');
     assert.deepEqual(kinds(box), ['cancelled 1', 'cancelled 2', 'cancelled 3']);
+  });
+
+  check('a second look counts only a few minutes later', { now: '2026-12-25T10:01:00Z' }, async box => {
+    const notifier = await box.startNotifier({ POLL_INTERVAL_MINUTES: '2' });
+    box.gbar.page = () => NO_TABLE;
+    await box.poll(notifier, '2026-12-25T10:04:00Z');
+    await box.poll(notifier, '2026-12-25T10:06:00Z');
+    assert.deepEqual(kinds(box), []);
+    await box.poll(notifier, '2026-12-25T10:10:00Z');
+    assert.equal(kinds(box).length, 3);
+  });
+
+  check('Telegram or GBar never answering does not stop the checks', {}, async box => {
+    const notifier = await box.startNotifier();
+    box.telegram.hangs = true;
+    box.gbar.days[FRIDAY].push(booking(4));
+    await box.poll(notifier, '2026-12-25T10:05:00Z', /Failed to send new booking/);
+    box.telegram.hangs = false;
+    box.gbar.days[FRIDAY].push(booking(5));
+    await box.poll(notifier, '2026-12-25T10:10:00Z', /Found 1 new/);
+    assert.equal(box.telegram.to('hers').length, 1);
+
+    box.gbar.page = () => 'drip';
+    await box.poll(notifier, '2026-12-25T10:15:00Z', /Error: .*не завершилась/);
+    box.gbar.page = undefined;
+    box.gbar.days[FRIDAY].push(booking(6));
+    await box.poll(notifier, '2026-12-25T10:20:00Z', /Found 1 new/);
+    assert.deepEqual(kinds(box), ['new 4', 'new 5', 'new 6']);
+  });
+
+  check('a client name with special characters does not break a message', { now: '2026-12-25T17:56:00Z' }, async box => {
+    const notifier = await box.startNotifier();
+    box.gbar.days['2026-12-28'] = [booking(3, '10:00 - 11:30', 'А &lt;b&gt; &amp; Б'), booking(4, '14:00 - 15:00', 'В &lt;3')];
+    await box.poll(notifier, '2026-12-25T18:00:00Z', /Evening summary sent/);
+    const [added, changed, summary] = box.telegram.to('hers');
+    assert.match(added, /👤 В &lt;3$/);
+    assert.match(changed, /👤 Клієнтка 3 → А &lt;b&gt; &amp; Б$/);
+    assert.match(summary, /— А &lt;b&gt; &amp; Б\n/);
   });
 
   check('a changed page title gives one alert that says what to look at', {}, async box => {

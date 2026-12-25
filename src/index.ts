@@ -68,10 +68,16 @@ const schedule = new ScheduleWriter();
 
 const LOGIN_RETRY_BASE_MS = 5 * 60 * 1000;
 const LOGIN_RETRY_MAX_MS = 60 * 60 * 1000;
+const ALERT_AFTER_ERRORS = 5;
+const ALERT_AGAIN_AFTER_MS = 6 * 60 * 60 * 1000;
+// Far more than a slow check with a login takes.
+const CHECK_LIMIT_MS = 10 * 60 * 1000;
 
 let isFirstRun = true;
 let sessionExpiredNotified = false;
 let consecutiveErrors = 0;
+/** When Maksym last heard about the current outage; 0 if there is none. */
+let outageAlertedAt = 0;
 let refreshInFlight: Promise<boolean> | null = null;
 
 // Every GBar login attempt pings the account owner via GBar's own Telegram bot,
@@ -199,11 +205,20 @@ async function checkBookings(): Promise<BookingsByDate> {
 let queue: Promise<void> = Promise.resolve();
 let waiting = 0;
 
+/** Every request has its own time limit; this one makes sure that nothing can stop the checks for good. */
+async function withinLimit(work: Promise<unknown>): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error('Перевірка не завершилась за 10 хвилин.')), CHECK_LIMIT_MS);
+  });
+  await Promise.race([work, limit]).finally(() => clearTimeout(timer));
+}
+
 function inTurn(work: () => Promise<unknown>): Promise<void> {
   waiting++;
   queue = queue
-    .then(work)
-    .catch(error => console.error('Check failed:', errorText(error)))
+    .then(() => withinLimit(work()))
+    .catch(countError)
     .then(() => {
       waiting--;
     });
@@ -220,6 +235,13 @@ async function poll(isRetry: boolean = false): Promise<BookingsByDate | undefine
 
     consecutiveErrors = 0;
     sessionExpiredNotified = false;
+    if (outageAlertedAt) {
+      outageAlertedAt = 0;
+      await sendAlert('recovery message', () =>
+        bot.sendMessage('✅ GBar знову читається, розклад оновлено.', 'HTML', config.testTelegramChatId));
+    }
+    // Put away during an outage, see countError.
+    if (!fs.existsSync(SESSION_FILE)) tryWriteJson(SESSION_FILE, { cookieString: config.cookieString });
 
     if (isFirstRun) {
       isFirstRun = false;
@@ -233,11 +255,9 @@ async function poll(isRetry: boolean = false): Promise<BookingsByDate | undefine
     }
     return currentBookings;
   } catch (error) {
-    consecutiveErrors++;
-    const message = errorText(error);
-    console.error(`[${timestamp}] Error:`, message);
-
-    if (message.startsWith('SESSION_EXPIRED') && !isRetry) {
+    if (errorText(error).startsWith('SESSION_EXPIRED') && !isRetry) {
+      console.error('Error:', errorText(error));
+      consecutiveErrors++;
       const refreshed = await refreshCookies();
       if (refreshed) {
         sessionExpiredNotified = false;
@@ -254,18 +274,27 @@ async function poll(isRetry: boolean = false): Promise<BookingsByDate | undefine
       return;
     }
 
-    if (consecutiveErrors >= 5 && consecutiveErrors % 5 === 0) {
-      // In case the session is broken in a way we don't recognise, a restart must log in afresh.
-      fs.rmSync(SESSION_FILE, { force: true });
-      await sendAlert('scraper error alert', () =>
-        bot.sendMessage(
-          `⚠️ <b>Помилка скрапера</b>\n\n${consecutiveErrors} помилок поспіль.\nОстання: ${escapeHtml(message)}`,
-          'HTML',
-          config.testTelegramChatId
-        )
-      );
-    }
+    await countError(error);
   }
+}
+
+async function countError(error: unknown): Promise<void> {
+  const message = errorText(error);
+  consecutiveErrors++;
+  console.error('Error:', message);
+  if (consecutiveErrors < ALERT_AFTER_ERRORS) return;
+
+  // In case the session is broken in a way we don't recognise, a restart must log in afresh.
+  fs.rmSync(SESSION_FILE, { force: true });
+  if (outageAlertedAt && Date.now() - outageAlertedAt < ALERT_AGAIN_AFTER_MS) return;
+  const sent = await sendAlert('scraper error alert', () =>
+    bot.sendMessage(
+      `⚠️ <b>Помилка скрапера</b>\n\n${consecutiveErrors} помилок поспіль.\nОстання: ${escapeHtml(message)}`,
+      'HTML',
+      config.testTelegramChatId
+    )
+  );
+  if (sent) outageAlertedAt = Date.now();
 }
 
 function withoutToday(bookings: BookingsByDate): BookingsByDate {

@@ -46,9 +46,15 @@ export async function repairSubscription() {
   } catch (error) {
     console.warn('Subscription not renewed:', error.message);
     // Most likely no connection: an existing subscription still works.
-    const registration = await navigator.serviceWorker.getRegistration();
-    return Boolean(await registration?.pushManager.getSubscription());
+    return isSubscribed();
   }
+}
+
+/** What the phone itself says, without asking the server. */
+async function isSubscribed() {
+  if (!canPush || Notification.permission !== 'granted') return false;
+  const registration = await navigator.serviceWorker.getRegistration();
+  return Boolean(await registration?.pushManager.getSubscription());
 }
 
 /** Must be called from a tap. */
@@ -98,6 +104,7 @@ export async function start({ refresh, openBooking, onSubscription }) {
     controlled = true;
   });
 
+  onSubscription(await isSubscribed());
   const registration = await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });
   document.addEventListener('visibilitychange', async () => {
     if (document.hidden) return;

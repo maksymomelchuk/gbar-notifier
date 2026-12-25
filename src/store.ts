@@ -4,7 +4,7 @@ import { DATA_DIR, errorText, readJson, tryWriteJson } from './files';
 import { Booking, BookingsByDate, BookingMap, BookingChange, DiffResult } from './types';
 
 // The 20:00 poll and the 20:00 summary are seconds apart: that is one look, not two.
-const CONFIRM_AFTER_MS = 60 * 1000;
+const CONFIRM_AFTER_MS = 4 * 60 * 1000;
 
 export default class BookingStore {
   private filePath: string;

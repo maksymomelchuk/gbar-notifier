@@ -127,7 +127,7 @@ function createPhone(app, address = '10.0.0.1') {
     const set = res.headers.get('set-cookie');
     if (set) cookie = set.split(';')[0];
     const text = await res.text();
-    return { status: res.status, set, text, json: text.startsWith('{') ? JSON.parse(text) : undefined };
+    return { status: res.status, set, cacheControl: res.headers.get('cache-control'), text, json: text.startsWith('{') ? JSON.parse(text) : undefined };
   };
   return {
     get: (path, headers) => call('GET', path, undefined, headers),

@@ -93,7 +93,7 @@ describe('app', { concurrency: 8 }, () => {
     assert.equal((await phone.get('/api/push')).status, 401);
   });
 
-  check('wrong guesses are limited per address and overall', async box => {
+  check('wrong guesses are limited, and never keep the right password out', async box => {
     const app = await box.startApp();
     const password = box.addPhone('iPhone');
     const signedIn = createPhone(app, '10.9.9.9');
@@ -101,17 +101,28 @@ describe('app', { concurrency: 8 }, () => {
 
     const guesser = createPhone(app, '10.0.0.2');
     for (let i = 0; i < 5; i++) assert.equal((await guesser.signIn(`guess-${i}`)).status, 401);
-    const locked = await guesser.signIn(password);
+    const locked = await guesser.signIn('guess-5');
     assert.deepEqual([locked.status, locked.json], [429, { retryMinutes: 15 }]);
     assert.equal((await createPhone(app, '10.0.0.3').signIn(password)).status, 200);
 
     for (let i = 0; i < 45; i++) await createPhone(app, `10.1.0.${i}`).signIn('guess');
-    assert.equal((await createPhone(app, '10.0.0.4').signIn(password)).status, 429);
+    assert.equal((await createPhone(app, '10.0.0.4').signIn('guess')).status, 429);
+    assert.equal((await createPhone(app, '10.0.0.4').signIn(password)).status, 200);
     assert.equal((await signedIn.get('/api/schedule')).status, 200);
 
     box.setClock('2026-12-25T10:16:00Z');
     await sleep(200);
-    assert.equal((await guesser.signIn(password)).status, 200);
+    assert.equal((await guesser.signIn('guess')).status, 401);
+  });
+
+  check('nothing under /api/ may be stored, the app files may', async box => {
+    const app = await box.startApp();
+    const phone = await signedInPhone(box, app);
+    const caching = async path => (await phone.get(path)).cacheControl;
+    for (const path of ['/api/schedule', '/api/push', '/api/widget-script', '/api/widget', '/api/nothing']) {
+      assert.equal(await caching(path), 'no-store', path);
+    }
+    assert.equal(await caching('/app.js'), 'no-cache');
   });
 
   check('bad requests are refused', async box => {

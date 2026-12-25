@@ -2,11 +2,24 @@
 
 The app (`gbar-app`) runs next to the notifier (`gbar-notifier`) in `/root/gbar-notifier`. It never logs in to GBar. It listens on `127.0.0.1:8790` only; the Cloudflare Tunnel is the only way in.
 
+## Memory
+
+Already done: the container has 1024 MB, because a build, the notifier and the app together may need more than 512 MB. To undo it, on the Proxmox host: `pct set 107 --memory 512`.
+
 ## 1. Merge
 
 `deploy.sh` pulls `main` and restarts the notifier once. That is one GBar login. From then on the session is kept in `data/session.json`, so a restart needs no login while the session is valid.
 
-Wait until `deploy.log` ends with `deployed <commit>`, then check:
+If `deploy.log` does not end with `deployed <commit>` after a few minutes, this first deploy has failed. It ran with the old script, which never tries again, and the old notifier keeps running. The new `deploy.sh` is already there and tries once more by itself if the app was not built (`dist/app/index.js` is missing), then every 15 minutes. If that doesn't help, or to do it at once, by hand:
+
+```bash
+cd /root/gbar-notifier
+pnpm install --frozen-lockfile && pnpm build && pm2 restart gbar-notifier && git rev-parse HEAD > .git/deployed-commit
+```
+
+Later deploys: a failed build is tried again after 15 minutes, or at once when something new is pushed.
+
+When `deploy.log` ends with `deployed <commit>`, check:
 
 ```bash
 cd /root/gbar-notifier
@@ -19,7 +32,7 @@ Maksym's test chat gets one message, "Перевірка сторінки GBar",
 
 How a page is judged: the title must contain "Записи до мене" and the page must be complete, otherwise that day counts as not read and keeps its last known bookings. When one day loses two or more bookings at once, or the whole week goes empty, it is announced only after a second check, about 5 minutes later.
 
-After 5 failed checks in a row Maksym's test chat gets "Помилка скрапера" with the reason. If it says the page title is different, open the bookings list in GBar. If the list works there, GBar has renamed the page: change `BOOKINGS_TITLE` in `src/scraper.ts`.
+After 5 failed checks in a row Maksym's test chat gets "Помилка скрапера" with the reason, then at most one more every 6 hours, and "GBar знову читається" when it is over. If it says the page title is different, open the bookings list in GBar. If the list works there, GBar has renamed the page: change `BOOKINGS_TITLE` in `src/scraper.ts`.
 
 ## 2. Start the app
 
@@ -94,7 +107,7 @@ Adding the same name again replaces the password.
 1. Open `https://schedule.seacode.dev` in Safari and follow the guide on the screen.
 2. Open "Розклад" from the Home Screen icon, paste the password, turn on notifications.
 3. Settings, "Перевірити": a test notification must arrive.
-4. Widget, optional: install Scriptable, then Settings, "Копіювати", paste into a new script, add a Scriptable widget and choose the script.
+4. Widget, optional: install Scriptable, then Settings, "Копіювати", paste into a new script, add a small or medium Scriptable widget and choose the script. iOS refreshes a widget when it wants, usually every 15 minutes or more, so it may follow a change between light and dark late.
 
 ## 6. After about a week: stop her Telegram messages
 

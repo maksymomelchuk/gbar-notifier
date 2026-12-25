@@ -19,11 +19,14 @@ const WIDGET_SCRIPT = path.join(__dirname, '..', '..', 'widget', 'today.js');
 
 class BadRequest extends Error {}
 
-/** Five wrong passwords from one address, or fifty from everywhere, stop sign-in for 15 minutes. */
+/**
+ * After five wrong passwords from one address, or fifty from everywhere, wrong ones get no more answers
+ * for 15 minutes. The right one always works: otherwise any stranger could keep her out.
+ */
 class GuessLimit {
   private wrong: { address: string; at: number }[] = [];
 
-  /** Minutes to wait, 0 if a guess is allowed. */
+  /** Minutes to wait, 0 if there were few wrong guesses. */
   minutesLeft(address: string): number {
     const now = Date.now();
     this.wrong = this.wrong.filter(guess => now - guess.at < LOCK_MS);
@@ -117,11 +120,10 @@ export function createRoutes(
       const { password } = await readBody(req);
       // The app listens on 127.0.0.1 only, so this header can come only from the tunnel.
       const address = String(req.headers['cf-connecting-ip'] ?? req.socket.remoteAddress);
-      const retryMinutes = limit.minutesLeft(address);
-      if (retryMinutes) return sendJson(res, 429, { retryMinutes });
-
       const token = typeof password === 'string' ? state.signIn(password) : undefined;
       if (!token) {
+        const retryMinutes = limit.minutesLeft(address);
+        if (retryMinutes) return sendJson(res, 429, { retryMinutes });
         limit.add(address);
         return sendJson(res, 401, { error: 'wrong_password' });
       }

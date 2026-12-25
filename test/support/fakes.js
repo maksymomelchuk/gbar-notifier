@@ -17,7 +17,7 @@ async function body(req) {
 
 /**
  * Stands in for pro.gbar.com.ua. `days` holds the bookings, `logins` counts what the account owner
- * would be told. `page(date)` may return 500 or { text, title, end } to change parts of a page.
+ * would be told. `page(date)` may return 500, 'drip' for an answer that never ends, or { text, title, end } to change parts of a page.
  */
 async function fakeGBar() {
   const gbar = { days: {}, logins: 0, password: 'right', sessions: new Set(['good']), page: undefined, asked: [], title: 'Записи до мене  - Test Studio' };
@@ -52,6 +52,10 @@ async function fakeGBar() {
     if (date) gbar.asked.push(date);
     const custom = gbar.page?.(date);
     if (custom === 500) return res.writeHead(500).end();
+    if (custom === 'drip') {
+      const timer = setInterval(() => res.write(' '), 100);
+      return res.on('close', () => clearInterval(timer));
+    }
     const { text = table(date), title = gbar.title, end } = custom ?? {};
     html(text, title, end);
   });
@@ -61,8 +65,9 @@ async function fakeGBar() {
 }
 
 async function fakeTelegram() {
-  const telegram = { messages: [], down: false };
+  const telegram = { messages: [], down: false, hangs: false };
   const server = http.createServer(async (req, res) => {
+    if (telegram.hangs) return;
     if (telegram.down) return res.writeHead(500).end('{}');
     if (req.url.endsWith('/sendMessage')) telegram.messages.push(JSON.parse((await body(req)).toString()));
     res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"ok":true,"result":{"username":"fake"}}');

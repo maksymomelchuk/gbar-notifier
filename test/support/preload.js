@@ -19,9 +19,10 @@ process.on('message', ({ now }) => {
 });
 process.channel?.unref();
 
-// The scraper's polite pause between two pages.
+// Long waits made short: the scraper's pause between two pages, and the limit for a whole check.
+const SHORTER = { 500: 10, 600000: 3000 };
 const realSetTimeout = setTimeout;
-global.setTimeout = (fn, ms, ...args) => realSetTimeout(fn, ms === 500 ? 10 : ms, ...args);
+global.setTimeout = (fn, ms, ...args) => realSetTimeout(fn, SHORTER[ms] ?? ms, ...args);
 
 const lookup = dns.lookup;
 dns.lookup = (host, ...rest) => {
@@ -31,6 +32,8 @@ dns.lookup = (host, ...rest) => {
 
 const axios = require(path.join(process.cwd(), 'node_modules', 'axios'));
 axios.interceptors.request.use(config => {
+  // Only shortened, never added: a request without a time limit must hang here too.
+  if (config.timeout) config.timeout = Math.min(config.timeout, 1000);
   config.url = config.url.replace('https://api.telegram.org', process.env.FAKE_TELEGRAM);
   return config;
 });

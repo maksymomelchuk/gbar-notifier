@@ -1,50 +1,83 @@
 // The whole thing running against the fakes, to click through in a browser:
 //   pnpm build && node test/support/play.js
-// Prints the address and the password. Control: GET http://127.0.0.1:<control>/<command>
+// Prints the address and the password. Control: GET http://127.0.0.1:4792/<command>
+// It is ten past twelve in Kyiv, and the bookings are those of the preview.
+const fs = require('fs');
 const http = require('http');
 const { createBox } = require('./box');
-const { kyivDate, addDays } = require('../../dist/app/dates');
+const { kyivDate, kyivInstant, addDays } = require('../../dist/app/dates');
+const { previewSchedule } = require('../../dist/app/preview-data');
 
-(async () => {
-  const box = await createBox({ now: new Date().toISOString() });
+async function startPlay({ port } = {}) {
   const today = kyivDate();
-  const tomorrow = addDays(today, 1);
-  const booking = (id, time, client) => ({ id, time, client, service: 'Манікюр з покриттям' });
-  box.gbar.days = {
-    [today]: [booking('1', '10:00 - 11:30', 'Марія Левчук'), booking('2', '13:00 - 14:00', 'Оксана Гайова')],
-    [tomorrow]: [booking('3', '12:00 - 13:30', 'Юлія Стеценко')],
-    [addDays(today, 3)]: [booking('4', '11:00 - 12:30', 'Вікторія Дубова')],
-  };
-  const notifier = await box.startNotifier({ POLL_INTERVAL_MINUTES: '1' });
-  let app = await box.startApp({ APP_PORT: process.env.APP_PORT || '4791' });
-  const nextPoll = () => box.poll(notifier, new Date(Math.ceil((Date.now() + 61_000) / 60_000) * 60_000).toISOString());
+  let now = kyivInstant(today, '12:10');
+  const box = await createBox({ now: now.toISOString() });
+  const ids = new Map();
+  const id = name => ids.get(name) ?? ids.set(name, String(ids.size + 1)).get(name);
 
+  /** Fills the fake GBar with one of the preview's states, with a stable id for each client of a day. */
+  const fill = (state, sameClient = {}) => {
+    for (const { date, bookings } of previewSchedule(state, today, now, 0).days) {
+      box.gbar.days[date] = bookings.filter(b => b.change?.kind !== 'cancelled').map(b => ({
+        id: id(sameClient[b.id] ?? b.id), time: `${b.start} - ${b.end}`, client: b.client, service: b.service,
+      }));
+    }
+  };
+  fill('');
+  // The preview's "changes" show this one without a mark, so it was like that before.
+  box.gbar.days[today].at(-1).time = '17:30 - 19:00';
+
+  const notifier = await box.startNotifier({ POLL_INTERVAL_MINUTES: '1' });
+  const env = port ? { APP_PORT: String(port) } : {};
+  let app = await box.startApp(env);
+  Object.assign(env, { APP_PORT: new URL(app.url).port });
+
+  const poll = async () => {
+    now = new Date(now.getTime() + 60_000);
+    return box.poll(notifier, now.toISOString());
+  };
   const commands = {
-    async change() {
-      box.gbar.days[addDays(today, 3)].push(booking('9', '15:00 - 16:30', 'Злата Горова'));
-      box.gbar.days[today][1] = booking('2', '13:30 - 14:30', 'Оксана Гайова');
-      return nextPoll();
+    /** One new booking. */
+    add() {
+      box.gbar.days[addDays(today, 3)].push({ id: id('3-Злата Горова'), time: '16:00 - 17:30', client: 'Злата Горова' });
+      return poll();
     },
+    /** New, changed, moved to another day and cancelled at once. */
+    change() {
+      fill('changes', { '5-Анна Мирна': '1-Анна Мирна' });
+      return poll();
+    },
+    names() {
+      fill('names');
+      return poll();
+    },
+    idOf: name => id(name),
+    now: () => now,
     subscribe: () => box.push.subscribe(),
     pushes: () => box.push.received,
     stopApp: () => app.stop(),
     async startApp() {
-      app = await box.startApp({ APP_PORT: process.env.APP_PORT || '4791' });
+      app = await box.startApp(env);
     },
     changeFile() {
       const file = `${box.dir}/public/app.js`;
-      const fs = require('fs');
       fs.writeFileSync(file, `window.UPDATED = true;\n${fs.readFileSync(file)}`);
     },
     logs: () => ({ notifier: notifier.log, app: app.log, logins: box.gbar.logins }),
-    async quit() {
-      await box.close();
-      setTimeout(() => process.exit(), 100);
-    },
+    quit: () => box.close(),
   };
-  http.createServer(async (req, res) => {
-    const result = await commands[req.url.slice(1)]?.();
-    res.end(JSON.stringify(result ?? null));
-  }).listen(4792, '127.0.0.1');
-  console.log(JSON.stringify({ url: `http://localhost:${process.env.APP_PORT || 4791}`, password: box.addPhone('iPhone'), pids: [notifier.pid, app.pid] }));
-})();
+  return { commands, today, url: `http://localhost:${env.APP_PORT}`, password: box.addPhone('iPhone') };
+}
+
+module.exports = { startPlay };
+
+if (require.main === module) {
+  startPlay({ port: process.env.APP_PORT || 4791 }).then(({ commands, url, password }) => {
+    http.createServer(async (req, res) => {
+      const result = await commands[req.url.slice(1)]?.();
+      res.end(JSON.stringify(result ?? null));
+      if (req.url === '/quit') process.exit();
+    }).listen(4792, '127.0.0.1');
+    console.log(JSON.stringify({ url, password }));
+  });
+}

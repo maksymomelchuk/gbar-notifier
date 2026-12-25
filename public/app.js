@@ -296,12 +296,17 @@ function start() {
     openDay(date, id);
     scheduleScreen();
   };
+  const onSubscription = on => {
+    const changed = on !== notificationsOn;
+    notificationsOn = on;
+    if (changed && root.querySelector('.settings-top') && !document.querySelector('dialog[open]')) settingsScreen();
+  };
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) return void (hiddenAt = Date.now());
     if (isSchedule() && Date.now() - hiddenAt > TODAY_AGAIN_AFTER_MIN * 60_000) openDay();
     refresh();
   });
-  device.start({ refresh, openBooking, onSubscription: on => (notificationsOn = on) });
+  device.start({ refresh, openBooking, onSubscription });
   const target = device.targetOf(location.href);
   if (target) openBooking(...target);
   else scheduleScreen();

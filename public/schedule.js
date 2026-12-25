@@ -149,6 +149,8 @@ function render(root, view, onSettings, quiet) {
   let at = days.findIndex(day => day.date === selectedDate);
   let still;
   flow.addEventListener('scroll', () => {
+    // Late news from a screen that has just been replaced.
+    if (!flow.clientWidth) return;
     const now = position();
     picker.style.setProperty('--at', now);
     shell.dataset.moving = 'yes';
