@@ -357,6 +357,145 @@ describe('notifier', { concurrency: 8 }, () => {
     assert.ok(notifier.log.indexOf('Evening summary sent') < notifier.log.lastIndexOf('pausing for an hour'));
   });
 
+  const paid = (date, pay, service = 'Вечірній ТОП', category) => ({ date, pay, service, category });
+  const readEarnings = (box, count) => until(() => box.gbar.salaryAsked.length >= count, () => `${count} salary pages, not ${box.gbar.salaryAsked}`);
+  const earningsDone = /Earnings updated|Could not read the earnings/;
+  const earningsAlerts = box => box.telegram.messages.filter(m => m.text.includes('Заробіток'));
+
+  check('earnings: services and products count, payouts do not, and no client is kept', {}, async box => {
+    box.gbar.salary = [
+      paid('2026-11-02', 87.5, 'Коктейльний ТОП'),
+      paid('2026-12-24', 350, 'Ламінування вій', 'Брови та вії'),
+      { ...paid('2026-12-24', 200, 'Щось нове', 'Нова категорія'), quantity: 2 },
+      { date: '2026-12-24', product: 'Туш для вій', pay: 35.5 },
+      { date: '2026-12-20', payout: true, pay: 7777 },
+    ];
+    const notifier = await box.startNotifier();
+    await until(() => earningsDone.test(notifier.log), 'the first reading, soon after the start');
+    assert.deepEqual(box.gbar.salaryAsked, ['2026-11-01 2026-12-25']);
+    const { readAt, rows } = box.readData('earnings.json');
+    assert.ok(readAt.startsWith('2026-12-25T10:0'));
+    assert.deepEqual(rows, [
+      { date: '2026-11-02', service: 'Коктейльний ТОП', quantity: 1, pay: 87.5 },
+      { date: '2026-12-24', service: 'Ламінування вій', quantity: 1, pay: 350 },
+      { date: '2026-12-24', service: 'Щось нове Нова категорія', quantity: 2, pay: 200 },
+      { date: '2026-12-24', quantity: 1, pay: 35.5 },
+    ]);
+    assert.equal(fs.statSync(box.data('earnings.json')).mode & 0o077, 0);
+    assert.deepEqual(earningsAlerts(box), []);
+    assert.doesNotMatch(notifier.log, /87\.5|350|Ламінування|Таємна|Туш/);
+    assert.ok(!box.telegram.messages.some(m => /350|Таємна/.test(m.text)));
+  });
+
+  check('earnings: once an evening, after the summary, which never waits for them', { now: '2026-12-25T17:51:00Z' }, async box => {
+    box.gbar.salary = [paid('2026-12-24', 100)];
+    const notifier = await box.startNotifier();
+    await until(() => earningsDone.test(notifier.log), 'the first reading');
+    await box.poll(notifier, '2026-12-25T17:55:00Z');
+    assert.equal(box.gbar.salaryAsked.length, 1);
+
+    box.gbar.salary.push(paid('2026-12-25', 200));
+    box.gbar.salaryPage = () => 'drip';
+    await box.poll(notifier, '2026-12-25T18:00:00Z', /Evening summary sent[^]*attempt 1 of 3/);
+    box.gbar.salaryPage = undefined;
+    await box.poll(notifier, '2026-12-25T18:30:00Z', earningsDone);
+    assert.equal(box.readData('earnings.json').rows.length, 2);
+    for (const time of ['25T18:35', '25T19:00', '25T21:55', '25T22:00', '25T22:05', '26T10:00', '26T17:55']) {
+      await box.poll(notifier, `2026-12-${time}:00Z`);
+    }
+    assert.equal(box.gbar.salaryAsked.length, 3);
+    await box.poll(notifier, '2026-12-26T18:00:00Z', earningsDone);
+    assert.equal(box.gbar.salaryAsked.length, 4);
+    assert.deepEqual(box.gbar.unexpected, []);
+  });
+
+  check('earnings: a restart does not read them again', { now: '2026-12-25T18:02:00Z' }, async box => {
+    const first = await box.startNotifier({ TELEGRAM_BOOKINGS: 'off' });
+    await until(() => earningsDone.test(first.log), 'the first reading');
+    await first.stop();
+    const second = await box.startNotifier({ TELEGRAM_BOOKINGS: 'off' });
+    await box.poll(second, '2026-12-25T18:05:00Z');
+    assert.equal(box.gbar.salaryAsked.length, 1);
+  });
+
+  const STRANGE = {
+    'an error, an expired session and another page': [500, 'login', '<html>Увійти</html>'],
+    'a refusal, an answer without the page and everything gone': [{ success: false }, { success: true }, { total: 0, gone: true }],
+  };
+  for (const [name, answers] of Object.entries(STRANGE)) {
+    check(`earnings: ${name} mean three quiet attempts an evening, no login, and the last numbers stay`, { now: '2026-12-25T17:51:00Z' }, async box => {
+      box.gbar.salary = [paid('2026-12-24', 100)];
+      const notifier = await box.startNotifier();
+      await until(() => earningsDone.test(notifier.log), 'the first reading');
+      const before = box.readData('earnings.json');
+      for (const [i, time] of ['18:00', '18:30', '19:00'].entries()) {
+        box.gbar.salaryPage = () => {
+          if (answers[i].gone) box.gbar.salary = [];
+          return answers[i];
+        };
+        await box.poll(notifier, `2026-12-25T${time}:00Z`, new RegExp(`attempt ${i + 1} of 3`));
+        await box.poll(notifier, `2026-12-25T${time.slice(0, 3)}${Number(time.slice(3)) + 10}:00Z`);
+      }
+      for (const time of ['25T19:30', '25T22:30', '26T10:00']) await box.poll(notifier, `2026-12-${time}:00Z`);
+      assert.equal(box.gbar.salaryAsked.length, 4);
+      assert.deepEqual(box.readData('earnings.json'), before);
+      assert.deepEqual(earningsAlerts(box), []);
+      assert.equal(box.gbar.logins, 0);
+    });
+  }
+
+  check('earnings: a sum that differs from GBar keeps the last numbers and sends one alert without amounts', { now: '2026-12-25T17:51:00Z' }, async box => {
+    box.gbar.salary = [paid('2026-12-24', 10400.5), paid('2026-12-24', 1000)];
+    // Rounding, and thousands with a space.
+    box.gbar.salaryPage = () => ({ total: '11\u00a0401' });
+    const notifier = await box.startNotifier();
+    await until(() => /Earnings updated/.test(notifier.log), 'the first reading');
+    const before = box.readData('earnings.json');
+
+    // A kind of row nobody has seen: counted by GBar, not by us.
+    box.gbar.salaryPage = undefined;
+    box.gbar.salary.push({ ...paid('2026-12-25', 432), rowClass: 'worker-bonus' });
+    await box.poll(notifier, '2026-12-25T18:00:00Z', /attempt 1 of 3/);
+    box.gbar.salaryPage = () => ({ total: '11,832.5' });
+    await box.poll(notifier, '2026-12-25T18:30:00Z', /attempt 2 of 3/);
+    box.gbar.salaryPage = () => ({ total: '' });
+    await box.poll(notifier, '2026-12-26T18:00:00Z', /attempt 1 of 3/);
+    assert.deepEqual(box.readData('earnings.json'), before);
+    const alerts = earningsAlerts(box);
+    assert.deepEqual(alerts.map(m => m.chat_id), ['maksym']);
+    assert.match(alerts[0].text, /не збігається з «Нараховано»/);
+    assert.doesNotMatch(alerts[0].text, /\d/);
+    assert.doesNotMatch(notifier.log, /432|11.?[48]\d\d/);
+
+    // Fixed, and broken again: that is a new alert.
+    box.gbar.salaryPage = undefined;
+    box.gbar.salary.pop();
+    await box.poll(notifier, '2026-12-26T18:30:00Z', /Earnings updated/);
+    box.gbar.salaryPage = () => ({ total: 1 });
+    await box.poll(notifier, '2026-12-27T18:00:00Z', /attempt 1 of 3/);
+    assert.equal(earningsAlerts(box).length, 2);
+  });
+
+  check('earnings: without a test chat the alert is only logged', {}, async box => {
+    box.gbar.salaryPage = () => ({ total: 5 });
+    const notifier = await box.startNotifier({ TEST_TELEGRAM_CHAT_ID: '' });
+    await until(() => /attempt 1 of 3.*не збігається/.test(notifier.log), 'the line in the log');
+    assert.deepEqual(box.telegram.messages, []);
+    assert.ok(!fs.existsSync(box.data('earnings.json')));
+  });
+
+  check('earnings: the year changes', { now: '2026-12-31T17:56:00Z' }, async box => {
+    box.gbar.salary = ['2026-11-30', '2026-12-01', '2026-12-31', '2027-01-01'].map(date => paid(date, 100));
+    fs.writeFileSync(box.data('earnings.json'), JSON.stringify({ readAt: '2026-12-30T18:00:05Z', rows: [] }));
+    const notifier = await box.startNotifier();
+    await box.poll(notifier, '2026-12-31T18:00:00Z', earningsDone);
+    await box.poll(notifier, '2026-12-31T22:00:00Z');
+    await box.poll(notifier, '2026-12-31T22:05:00Z');
+    await box.poll(notifier, '2027-01-01T18:00:00Z', earningsDone);
+    assert.deepEqual(box.gbar.salaryAsked, ['2026-11-01 2026-12-31', '2026-12-01 2027-01-01']);
+    assert.deepEqual(box.readData('earnings.json').rows.map(row => row.date), ['2026-12-01', '2026-12-31', '2027-01-01']);
+  });
+
   check('a changed page title gives one alert that says what to look at', {}, async box => {
     const notifier = await box.startNotifier();
     box.gbar.title = 'Мої <b>візити';

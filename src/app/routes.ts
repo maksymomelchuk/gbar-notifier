@@ -3,12 +3,13 @@ import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import type { PushSubscription } from 'web-push';
+import { EARNINGS_FILE, readJson } from '../files';
 import { kyivDate } from './dates';
 import { Pusher } from './push';
 import { widgetData } from './schedule';
 import { Handler, listFiles, PUBLIC_DIR, send, sendJson } from './server';
 import { AppState, sameSecret, Session, SESSION_MS } from './state';
-import { Schedule } from './types';
+import { Earnings, Schedule, ScheduleAnswer } from './types';
 
 const COOKIE = '__Host-session';
 const MAX_BODY = 10_000;
@@ -142,8 +143,15 @@ export function createRoutes(
 
     'GET /api/schedule': signedIn((_session, _req, res) => {
       const schedule = getSchedule();
-      if (schedule) sendJson(res, 200, schedule);
-      else sendJson(res, 503, { error: 'no_schedule_yet' });
+      if (!schedule) return sendJson(res, 503, { error: 'no_schedule_yet' });
+      const answer: ScheduleAnswer = { ...schedule, hasEarnings: fs.existsSync(EARNINGS_FILE) };
+      sendJson(res, 200, answer);
+    }),
+
+    'GET /api/earnings': signedIn((_session, _req, res) => {
+      const earnings = readJson<Earnings>(EARNINGS_FILE);
+      if (earnings) sendJson(res, 200, earnings);
+      else sendJson(res, 503, { error: 'no_earnings_yet' });
     }),
 
     'GET /api/push': signedIn((_session, _req, res) => sendJson(res, 200, { publicKey: state.data.vapid.publicKey })),

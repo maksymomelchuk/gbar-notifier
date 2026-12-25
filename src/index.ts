@@ -8,6 +8,7 @@ import GBarScraper from './scraper';
 import TelegramBot from './telegram';
 import BookingStore from './store';
 import { kyivDate } from './app/dates';
+import { EarningsReader } from './earnings';
 import { DATA_DIR, errorText, escapeHtml, readJson, tryWriteJson } from './files';
 import { ScheduleWriter } from './schedule-file';
 import { Services } from './services';
@@ -67,6 +68,12 @@ const bot = new TelegramBot(config.telegramToken, config.telegramChatId);
 const store = new BookingStore();
 const services = new Services(id => scraper.fetchServices(id));
 const schedule = new ScheduleWriter(id => services.of(id));
+const earnings = new EarningsReader((from, to) => scraper.fetchSalary(from, to), reason => {
+  const text = `Заробіток не оновлено: ${reason}. У застосунку лишилися попередні суми.`;
+  // Nothing about earnings may reach the main chat, not even a warning.
+  if (!config.testTelegramChatId) return Promise.resolve(true);
+  return trySend('earnings alert', () => bot.sendMessage(`⚠️ ${text}`, 'HTML', config.testTelegramChatId));
+});
 
 const LOGIN_RETRY_BASE_MS = 5 * 60 * 1000;
 const LOGIN_RETRY_MAX_MS = 60 * 60 * 1000;
@@ -310,8 +317,10 @@ async function updateServices(bookings: BookingsByDate): Promise<void> {
 function regularCheck(): Promise<void> {
   return inTurn(async () => {
     const currentBookings = await poll();
-    // In a turn of its own, so that the 20:00 summary doesn't wait for it.
-    if (currentBookings) void inTurn(() => updateServices(currentBookings));
+    if (!currentBookings) return;
+    // In turns of their own, so that the 20:00 summary doesn't wait for them.
+    void inTurn(() => updateServices(currentBookings));
+    if (earnings.isDue()) void inTurn(() => earnings.update());
   });
 }
 

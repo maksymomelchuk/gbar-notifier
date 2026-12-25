@@ -28,10 +28,12 @@ function dayRows(date: string, extra: number): EarningsRow[] {
   // Sundays and Wednesdays are free.
   if (weekday(date) === 0 || weekday(date) === 3) return [];
   const count = Math.max(1, 2 + dice(`${date} count`, 3) + (weekday(date) >= 5 ? 1 : 0) + extra);
-  return Array.from({ length: count }, (_, i) => {
+  const rows: EarningsRow[] = Array.from({ length: count }, (_, i) => {
     const { service, pay } = LOTTERY[dice(`${date} service ${i}`, LOTTERY.length)];
     return { date, service, quantity: 1, pay: pay + dice(`${date} pay ${i}`, 5) * 10 };
   });
+  if (dice(`${date} product`, 4) === 0) rows.push({ date, quantity: 1, pay: 87.5 });
+  return rows;
 }
 
 /** Made-up earnings for a state of the preview, with the moment they are looked at. */
@@ -45,7 +47,6 @@ export function previewEarnings(state: string, realNow: Date): Earnings & { now:
 
   const isEvening = state === 'earn-evening' || state === 'earn-free';
   const now = kyivInstant(today, isEvening ? '20:40' : kyivTime(realNow));
-  if (state === 'earn-never') return { now: now.toISOString(), rows: [] };
 
   const lastDay = isEvening ? today : addDays(today, state === 'earn-late' ? -2 : -1);
   const month = today.slice(0, 7);

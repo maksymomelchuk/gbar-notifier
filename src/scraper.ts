@@ -7,6 +7,7 @@ import { Booking, BookingsByDate, ScraperConfig, ConnectionTestResult } from './
 /** In the <title> of the bookings page, with or without a table on it. */
 const BOOKINGS_TITLE = 'Записи до мене';
 const DETAILS_LIMIT_MS = 10_000;
+const SALARY_LIMIT_MS = 30_000;
 
 export default class GBarScraper {
   private baseUrl: string;
@@ -96,14 +97,26 @@ export default class GBarScraper {
    * That page also has buttons that change the booking: nothing but this GET may be used.
    */
   async fetchServices(bookingId: string): Promise<string[]> {
-    const { data } = await this.client.get(`/issue/details/${encodeURIComponent(bookingId)}`, {
+    return parseServices(await this.fetchPart(`/issue/details/${encodeURIComponent(bookingId)}`, DETAILS_LIMIT_MS));
+  }
+
+  /** The table of the "Зарплата" page for these dates, both included. */
+  async fetchSalary(from: string, to: string): Promise<string> {
+    const query = new URLSearchParams({ date: to, worker_salary_date_start: from, worker_salary_date_end: to });
+    return this.fetchPart(`/worker-schedule-salary?${query}`, SALARY_LIMIT_MS);
+  }
+
+  /** A part of a page, as GBar's own scripts load it. */
+  private async fetchPart(url: string, limitMs: number): Promise<string> {
+    const { data } = await this.client.get(url, {
       headers: { 'X-Requested-With': 'XMLHttpRequest' },
       // An expired session redirects to the login page. The next poll deals with that.
       maxRedirects: 0,
-      signal: AbortSignal.timeout(DETAILS_LIMIT_MS),
+      timeout: limitMs,
+      signal: AbortSignal.timeout(limitMs),
     });
     if (data?.success !== true || typeof data.data !== 'string') throw new Error('unexpected answer');
-    return parseServices(data.data);
+    return data.data;
   }
 
   async fetchUpcomingBookings(daysAhead: number = 7): Promise<BookingsByDate> {

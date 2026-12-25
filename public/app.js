@@ -1,12 +1,11 @@
 import { h, icon, plural } from './kit.js';
 import { showSchedule, openDay } from './schedule.js';
+import { showEarnings, refreshEarnings } from './earnings.js';
 
 // window.PREVIEW exists only in the local preview: it forces a screen and a data state.
 const PREVIEW = window.PREVIEW;
 // Push, sign-out and the widget: everything the preview only pretends to do.
 const device = PREVIEW ? undefined : await import('./device.js');
-// Only a design so far: the real app has no earnings to show yet.
-const earnings = PREVIEW && await import('./earnings.js');
 
 const SAVED_KEY = 'schedule';
 const TODAY_AGAIN_AFTER_MIN = 10;
@@ -73,7 +72,7 @@ async function scheduleScreen() {
     // `now` is sent only by the preview, which may show a daytime hour at night.
     offset: schedule.now ? new Date(schedule.now) - Date.now() : 0,
     onSettings: settingsScreen,
-    entrance: earnings?.entrance(PREVIEW.earnings, earningsScreen),
+    onEarnings: schedule.hasEarnings && earningsScreen,
   });
 
   const saved = !PREVIEW && !isSchedule() && savedSchedule();
@@ -116,19 +115,25 @@ function noDataScreen() {
 
 // ---------- earnings ----------
 
-function earningsScreen() {
+function earningsScreen(event) {
   turn++;
-  earnings.showEarnings(root, { look: PREVIEW.earnings, load: loadEarnings, onBack: scheduleScreen });
+  showEarnings(root, { load: loadEarnings, onBack: scheduleScreen, from: event?.currentTarget });
 }
 
-/** Never saved on the phone: without a connection there is nothing to show, and nothing to find. */
+/** Never saved on the phone. Undefined without an answer, and after a sign-out, which opens the sign-in screen. */
 async function loadEarnings() {
-  if (PREVIEW.state === 'earn-offline') return;
+  const mine = turn;
+  const query = PREVIEW ? `?${new URLSearchParams({ state: PREVIEW.state, at: PREVIEW.at })}` : '';
   try {
-    const res = await fetch(`/api/earnings?${new URLSearchParams({ state: PREVIEW.state, at: PREVIEW.at })}`, { signal: AbortSignal.timeout(8000) });
+    if (PREVIEW?.state === 'earn-offline') throw new Error('offline');
+    const res = await fetch(`/api/earnings${query}`, { signal: AbortSignal.timeout(8000) });
+    if (res.status === 401) {
+      localStorage.removeItem(SAVED_KEY);
+      if (turn === mine) signInScreen();
+      return;
+    }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const { now, ...rest } = await res.json();
-    return { earnings: rest, now: new Date(now) };
+    return await res.json();
   } catch {
     return undefined;
   }
@@ -337,6 +342,7 @@ function start() {
     if (document.hidden) return void (hiddenAt = Date.now());
     if (isSchedule() && Date.now() - hiddenAt > TODAY_AGAIN_AFTER_MIN * 60_000) openDay();
     refresh();
+    refreshEarnings();
   });
   device.start({ refresh, openBooking, onSubscription });
   const target = device.targetOf(location.href);

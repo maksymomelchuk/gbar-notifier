@@ -1,5 +1,5 @@
 // What the earnings screen says, worked out from the rows GBar gives. No drawing here.
-import { kyiv, utc, daysBetween, dayAndMonth, plural } from './kit.js';
+import { kyiv, utc, daysBetween, dayAndMonth, capital, plural } from './kit.js';
 
 const MONTHS = [
   'січень', 'лютий', 'березень', 'квітень', 'травень', 'червень',
@@ -7,8 +7,10 @@ const MONTHS = [
 ];
 /** GBar is read once a day, together with the evening summary. */
 const READ_AT = '20:00';
-/** The reading and its retries may take a while before a missing answer is worth a word. */
-const LATE_AFTER = '20:30';
+/** The last of the evening's attempts is over by then. */
+const LATE_AFTER = '21:15';
+/** Everything she sold, as one entry among the services. */
+const PRODUCTS = 'Продаж товарів';
 /** With fewer days than this a comparison of two months says nothing. */
 const COMPARE_FROM_DAY = 7;
 
@@ -31,18 +33,17 @@ function sum(rows) {
   let count = 0;
   for (const row of rows) {
     pay += row.pay;
-    count += row.quantity;
+    if (row.service) count += row.quantity;
   }
-  return { pay, count };
+  return { pay, count, isEmpty: !rows.length };
 }
 
-/** `earnings` is { readAt, rows }; `month` is "2026-12", this month if left out. */
+/** `earnings` is what the server sends; `month` is "2026-12", this month if left out. */
 export function figures(earnings, now, month) {
   const { date: today, time } = kyiv(now);
   const thisMonth = monthOf(today);
   month ??= thisMonth;
   const isThisMonth = month === thisMonth;
-  if (!earnings.readAt) return { today, month, isThisMonth, neverRead: true, isTodayRead: false };
 
   const read = kyiv(new Date(earnings.readAt));
   // A reading before the evening knows only the day before as a whole.
@@ -52,29 +53,33 @@ export function figures(earnings, now, month) {
 
   const days = Array.from({ length: daysIn(month) }, (_, i) => {
     const date = addDays(`${month}-01`, i);
-    const { pay, count } = between(date, date);
-    const kind = date > lastDay ? (date <= today ? 'waiting' : 'future') : count ? 'worked' : 'free';
-    return { date, day: i + 1, pay, count, kind };
+    const { isEmpty, ...of } = between(date, date);
+    return { date, day: i + 1, ...of, kind: date > lastDay ? 'unknown' : isEmpty ? 'free' : 'worked' };
   });
   const known = days.filter(d => d.date <= lastDay);
-  const best = known.reduce((top, d) => (d.count && d.pay >= (top?.pay ?? 0) ? d : top), undefined);
+  const best = known.reduce((top, d) => (d.kind === 'worked' && d.pay >= (top?.pay ?? 0) ? d : top), undefined);
   const inMonth = rows.filter(row => monthOf(row.date) === month);
 
   const byName = new Map();
-  for (const row of inMonth) byName.set(row.service, [...(byName.get(row.service) ?? []), row]);
-  const services = [...byName].map(([name, list]) => ({ name, ...sum(list) })).sort((a, b) => b.pay - a.pay);
+  for (const { service: name = PRODUCTS, pay, quantity } of inMonth) {
+    const entry = byName.get(name) ?? { name, pay: 0, quantity: 0 };
+    byName.set(name, { name, pay: entry.pay + pay, quantity: entry.quantity + quantity });
+  }
+  const sources = [...byName.values()].sort((a, b) => b.pay - a.pay);
 
   const monday = mondayOf(lastDay);
   const weeksAgo = daysBetween(monday, mondayOf(today)) / 7;
 
   return {
-    today, month, isThisMonth, lastDay, days, best, services,
+    today, month, isThisMonth, lastDay, days, best, sources,
     total: sum(inMonth),
     span: spanLabel(month, known, isThisMonth),
-    status: `Станом на ${dayWord(read.date, today)}, ${read.time}`,
-    isTodayRead: lastDay === today,
+    status: `Станом на ${dayWord(lastDay, today)}${lastDay === read.date ? `, ${read.time}` : ''}`,
+    // What to say about today, while its amounts are still to come.
+    todayComes: lastDay === today ? undefined : time < READ_AT ? 'після 20:00' : 'скоро',
+    nextTry: time < READ_AT ? 'сьогодні о\u00a020:00' : 'завтра о\u00a020:00',
     daysLate: Math.max(0, daysBetween(lastDay, time >= LATE_AFTER ? today : addDays(today, -1))),
-    recent: { label: capitalWord(dayWord(lastDay, today)), ...between(lastDay, lastDay) },
+    recent: { label: capital(dayWord(lastDay, today)), ...between(lastDay, lastDay) },
     week: { label: ['Цього тижня', 'Минулого тижня'][weeksAgo] ?? `Тиждень до ${dayAndMonth(lastDay)}`, ...between(monday, lastDay) },
     ahead: isThisMonth ? ahead(between, month, lastDay) : undefined,
     otherMonth: isThisMonth ? monthBefore(month) : thisMonth,
@@ -103,4 +108,3 @@ function ahead(between, month, lastDay) {
 function dayWord(date, today) {
   return ['сьогодні', 'вчора'][daysBetween(date, today)] ?? dayAndMonth(date);
 }
-const capitalWord = text => text[0].toUpperCase() + text.slice(1);

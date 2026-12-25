@@ -2,6 +2,8 @@ import fs from 'fs';
 import path from 'path';
 
 export const DATA_DIR = path.join(__dirname, '..', 'data');
+/** Written by the notifier, read by gbar-app. */
+export const EARNINGS_FILE = path.join(DATA_DIR, 'earnings.json');
 
 /** Returns undefined if the file doesn't exist; throws if it can't be read or parsed. */
 export function readJson<T>(file: string): T | undefined {

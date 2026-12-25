@@ -7,6 +7,7 @@ const http = require('http');
 const { createBox } = require('./box');
 const { kyivDate, kyivInstant, addDays } = require('../../dist/app/dates');
 const { previewSchedule } = require('../../dist/app/preview-data');
+const { previewEarnings } = require('../../dist/app/preview-earnings');
 
 async function startPlay({ port } = {}) {
   const today = kyivDate();
@@ -26,6 +27,13 @@ async function startPlay({ port } = {}) {
   fill('');
   // The preview's "changes" show this one without a mark, so it was like that before.
   box.gbar.days[today].at(-1).time = '17:30 - 19:00';
+
+  /** The preview's made-up month, as rows of the fake GBar. */
+  const earn = state => {
+    box.gbar.salary = previewEarnings(state, now).rows.map(row => (row.service ? row : { ...row, product: 'Туш' }));
+    box.gbar.salary.push({ date: addDays(today, -3), payout: true, pay: 5000 });
+  };
+  earn('earn-evening');
 
   const notifier = await box.startNotifier({ POLL_INTERVAL_MINUTES: '1' });
   const env = port ? { APP_PORT: String(port) } : {};
@@ -50,6 +58,12 @@ async function startPlay({ port } = {}) {
     names() {
       fill('names');
       return poll();
+    },
+    /** The poll of 20:00, which also reads the earnings. */
+    async evening() {
+      now = kyivInstant(today, '20:00');
+      const log = await box.poll(notifier, now.toISOString(), /Earnings updated|Could not read the earnings/);
+      return log;
     },
     idOf: name => id(name),
     now: () => now,

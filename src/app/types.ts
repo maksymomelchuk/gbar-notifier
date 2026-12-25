@@ -29,19 +29,26 @@ export interface Schedule {
   days: ScheduleDay[];
 }
 
-/** One service from the "Зарплата" page. The client's name stays on the server: the screen has no use for it. */
+/** What GET /api/schedule answers. */
+export interface ScheduleAnswer extends Schedule {
+  /** Whether there is anything to open from the ₴ button. */
+  hasEarnings: boolean;
+}
+
+/** One row of the "Зарплата" page, without the client: the screen has no use for the name. */
 export interface EarningsRow {
   /** Kyiv calendar date, "2026-01-31" */
   date: string;
-  service: string;
+  /** Missing for her percent from a product sold. */
+  service?: string;
   quantity: number;
   /** Her pay in hryvnias, not the price for the client. */
   pay: number;
 }
 
 export interface Earnings {
-  /** When GBar was last read successfully (ISO instant); missing before the first reading. */
-  readAt?: string;
+  /** When GBar was last read successfully (ISO instant). */
+  readAt: string;
   /** This month and the previous one, in any order. */
   rows: EarningsRow[];
 }

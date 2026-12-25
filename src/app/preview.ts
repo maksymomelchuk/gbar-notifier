@@ -10,7 +10,7 @@ import { previewClock, previewSchedule } from './preview-data';
 import { previewEarnings } from './preview-earnings';
 import { widgetData } from './schedule';
 import { createAppServer, listFiles, send, sendFile, sendJson, Handler } from './server';
-import { Schedule } from './types';
+import { Schedule, ScheduleAnswer } from './types';
 
 const PORT = Number(process.env.PREVIEW_PORT) || 4780;
 const ROOT = path.join(__dirname, '..', '..');
@@ -36,7 +36,8 @@ const routes: Record<string, Handler> = {
   'GET /': page,
   'GET /api/schedule': (_req, res, url) => {
     const { schedule, now } = madeUp(url);
-    sendJson(res, 200, { ...schedule, now });
+    const answer: ScheduleAnswer = { ...schedule, hasEarnings: url.searchParams.get('state') !== 'no-earnings' };
+    sendJson(res, 200, { ...answer, now });
   },
   'GET /api/earnings': (_req, res, url) => {
     const { now } = madeUp(url);

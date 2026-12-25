@@ -24,8 +24,8 @@ const STATES = {
     'earn-start': 'Місяць ще без сум',
     'earn-best': 'Дуже вдалий місяць',
     'earn-slower': 'Місяць повільніший за попередній',
-    'earn-late': 'GBar не відповів, суми дводенної давнини',
-    'earn-never': 'Ще жодної суми',
+    'earn-late': 'Не оновилось, суми дводенної давнини',
+    'no-earnings': 'Ще жодної суми: кнопки ₴ немає',
     'earn-offline': 'Немає звʼязку',
   },
   'Перший запуск': {
@@ -42,18 +42,11 @@ const STATES = {
   },
 };
 
-/** The two versions of the earnings screen, each with its own way in from the schedule. */
-const EARNINGS = {
-  coin: ['Монета', 'Закрита монета, торкніться, і вона розкриється'],
-  calendar: ['Календар', 'Що кращий день, то більше його коло'],
-};
-
 const params = new URLSearchParams(location.search);
 window.PREVIEW = {
   state: params.get('state') ?? '',
   // "13:05" shows the day at that time instead of the real one.
   at: params.get('at') ?? '',
-  earnings: params.get('earnings') in EARNINGS ? params.get('earnings') : 'coin',
 };
 
 if (window.PREVIEW.state === 'arriving') {
@@ -63,8 +56,7 @@ if (window.PREVIEW.state === 'arriving') {
   }, 2500);
 }
 
-function go(state, path, earnings = window.PREVIEW.earnings) {
-  params.set('earnings', earnings);
+function go(state, path) {
   params.set('state', state);
   location.href = `${path}?${params}`;
 }
@@ -77,11 +69,6 @@ if (!params.has('clean')) {
     select.append(h('optgroup', { label: group },
       ...Object.entries(states).map(([value, label]) => new Option(label, value, false, value === state))));
   }
-  const { earnings } = window.PREVIEW;
-  document.body.append(h('aside', { id: 'preview-bar' },
-    h('div', { class: 'looks' }, Object.entries(EARNINGS).map(([key, [name]]) =>
-      h('button', { 'aria-pressed': String(key === earnings), onclick: () => go(state, '/', key) }, name))),
-    h('p', {}, EARNINGS[earnings][1]),
-    select,
+  document.body.append(h('aside', { id: 'preview-bar' }, select,
     h('button', { onclick: () => go(state, isWidget ? '/' : '/preview/widget.html') }, isWidget ? 'Розклад' : 'Віджет')));
 }
