@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import * as cheerio from 'cheerio';
 import { DATA_DIR } from './files';
-import { cleanText, columnTitles } from './scraper';
+import { cellTexts, cleanText } from './scraper';
 
 const DONE_FILE = path.join(DATA_DIR, 'structure-check-done');
 
@@ -25,7 +25,7 @@ function describePages(pages: Map<string, string>): string | undefined {
     }
     const row = $('table tbody tr').toArray().find(tr => $(tr).find('td').length >= 3 && $(tr).find('a').length);
     if (!row || sample) continue;
-    const titles = columnTitles($, $(row));
+    const titles = cellTexts($, $(row).closest('table').find('thead tr').last());
     sample = $(row).find('td').toArray().map((cell, i) =>
       `${i + 1}. ${titles[i]?.slice(0, 40) || '(без назви)'}: ${mask($(cell).text()).slice(0, 60)}`);
     if (titles.length !== sample.length) sample.push(`Назв колонок: ${titles.length}`);

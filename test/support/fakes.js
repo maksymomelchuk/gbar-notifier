@@ -18,7 +18,7 @@ async function body(req) {
 /**
  * Stands in for pro.gbar.com.ua. `days` holds the bookings, `logins` counts what the account owner
  * would be told. `asked` and `detailsAsked` hold what was read, `unexpected` everything else.
- * `page(date)` and `details(id)` may return 500, 'drip' for an answer that never ends, 'login' (details only), or changed parts:
+ * `page(date)` and `details(id)` may return 500, 'drip' for an answer that never ends, 'login', or changed parts:
  * { text, title, end } of a page, or the whole JSON of the details.
  */
 async function fakeGBar() {
@@ -37,10 +37,6 @@ async function fakeGBar() {
       <table class="table"><tr><th>ID</th><th>Назва</th></tr><tr><td>5</td><td>Ціна 900 грн</td></tr></table>
       <table class="table table-master-issue"><thead><tr><th>ID</th><th>Назва</th><th>Кількість</th><th>хв</th><th></th></tr></thead>
       <tbody>${rows.join('')}<tr><td></td><td>Сумарна тривалість</td><td></td><td>80.00</td><td></td></tr></tbody></table>` };
-  };
-  const drip = res => {
-    const timer = setInterval(() => res.write(' '), 100);
-    res.on('close', () => clearInterval(timer));
   };
 
   const server = http.createServer(async (req, res) => {
@@ -70,18 +66,16 @@ async function fakeGBar() {
     // A session that looks fine in the login browser and is refused afterwards.
     const refused = gbar.uselessSessions && !req.headers['sec-fetch-mode'];
     if (refused || !gbar.sessions.has(session)) return res.writeHead(302, { Location: '/login' }).end();
-    if (detailsId) {
-      const custom = gbar.details?.(detailsId);
-      if (custom === 500) return res.writeHead(500).end();
-      if (custom === 'drip') return drip(res);
-      if (custom === 'login') return res.writeHead(302, { Location: '/login' }).end();
-      return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(custom ?? details(detailsId)));
-    }
     const date = url.searchParams.get('date');
     if (date) gbar.asked.push(date);
-    const custom = gbar.page?.(date);
+    const custom = detailsId ? gbar.details?.(detailsId) : gbar.page?.(date);
     if (custom === 500) return res.writeHead(500).end();
-    if (custom === 'drip') return drip(res);
+    if (custom === 'login') return res.writeHead(302, { Location: '/login' }).end();
+    if (custom === 'drip') {
+      const timer = setInterval(() => res.write(' '), 100);
+      return res.on('close', () => clearInterval(timer));
+    }
+    if (detailsId) return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(custom ?? details(detailsId)));
     const { text = table(date), title = gbar.title, end } = custom ?? {};
     html(text, title, end);
   });

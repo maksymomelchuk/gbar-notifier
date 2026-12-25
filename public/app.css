@@ -306,10 +306,10 @@ dialog p { color: var(--muted); margin: 8px 0 14px; }
 .booking .time span { font-size: 15px; color: var(--ink-soft); }
 .who { flex: 1; min-width: 0; }
 .who strong { display: block; font-size: 18px; line-height: 1.2; font-weight: 650; }
-.who span:not(.tag) { display: block; font-size: 15px; overflow-wrap: anywhere; color: var(--ink-soft); }
+.who small { display: block; font-size: 15px; overflow-wrap: anywhere; color: var(--ink-soft); }
 
 .booking.next { background: var(--card-next); color: var(--on-next); }
-.booking.next :is(.time, .who) span:not(.tag) { color: var(--on-next-soft); }
+.booking.next :is(.time span, .who small) { color: var(--on-next-soft); }
 .booking.current::before {
   content: ''; position: absolute; inset: 0; background: var(--fill);
   transform: scaleX(var(--elapsed)); transform-origin: 0 0;

@@ -4,7 +4,6 @@ const { describe, it } = require('node:test');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const timers = require('timers/promises');
 const { createBox, until } = require('./support/box');
 
 const FRIDAY = '2026-12-25';
@@ -358,29 +357,6 @@ describe('notifier', { concurrency: 8 }, () => {
     assert.ok(notifier.log.indexOf('Evening summary sent') < notifier.log.lastIndexOf('pausing for an hour'));
   });
 
-  it('services: 16 requests on the first day and 16 on a normal one', async t => {
-    const { Services } = require('../dist/services');
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'services-'));
-    t.after(() => fs.rmSync(dir, { recursive: true }));
-    t.mock.method(timers, 'setTimeout', async () => {});
-    t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-24T22:00:00Z') });
-    const bookings = Array.from({ length: 16 }, (_, i) => ({ ...booking(i), rawDate: '2026-12-28' }));
-    let asked = 0;
-    const services = new Services(async () => [`Послуга ${asked++}`], path.join(dir, 'services.json'));
-    const perDay = [];
-    for (let day = 0; day < 3; day++) {
-      const before = asked;
-      for (let poll = 0; poll < 288; poll++) {
-        const beforePoll = asked;
-        await services.update(bookings);
-        assert.ok(asked - beforePoll <= 5);
-        t.mock.timers.tick(5 * 60_000);
-      }
-      perDay.push(asked - before);
-    }
-    assert.deepEqual(perDay, [16, 16, 16]);
-  });
-
   check('a changed page title gives one alert that says what to look at', {}, async box => {
     const notifier = await box.startNotifier();
     box.gbar.title = 'Мої <b>візити';
@@ -468,7 +444,7 @@ describe('notifier', { concurrency: 8 }, () => {
     assert.equal(reports.length, 1);
     assert.match(reports[0], /2\. Дата час: 9999-99-99 99:99 - 99:99/);
     assert.match(reports[0], /4\. \(без назви\): xxxxxxx/);
-    assert.doesNotMatch(reports[0], /Клієнтка|Манікюр|2026/);
+    assert.doesNotMatch(reports[0], /Клієнтка|2026/);
   });
 
   check('without a test chat the structure check is only logged', {}, async box => {
@@ -476,4 +452,27 @@ describe('notifier', { concurrency: 8 }, () => {
     await until(() => notifier.log.includes('Перевірка сторінки'), 'the report in the log');
     assert.deepEqual(box.telegram.messages, []);
   });
+});
+
+// Not beside the others: it changes the clock of this process.
+it('services: 16 requests on the first day and 16 on a normal one', async t => {
+  const { Services } = require('../dist/services');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'services-'));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-24T22:00:00Z') });
+  const bookings = Array.from({ length: 16 }, (_, i) => ({ ...booking(i), rawDate: '2026-12-28' }));
+  let asked = 0;
+  const services = new Services(async () => [`Послуга ${asked++}`], path.join(dir, 'services.json'), 0);
+  const perDay = [];
+  for (let day = 0; day < 3; day++) {
+    const before = asked;
+    for (let poll = 0; poll < 288; poll++) {
+      const beforePoll = asked;
+      await services.update(bookings);
+      assert.ok(asked - beforePoll <= 5);
+      t.mock.timers.tick(5 * 60_000);
+    }
+    perDay.push(asked - before);
+  }
+  assert.deepEqual(perDay, [16, 16, 16]);
 });

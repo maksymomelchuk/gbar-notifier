@@ -33,8 +33,8 @@ function row(booking, order, day, view) {
     h('div', { class: 'who' },
       besideName && mark,
       h('strong', {}, booking.client),
-      booking.service && h('span', {}, booking.service),
-      was && h('span', {}, was)),
+      booking.service && h('small', {}, booking.service),
+      was && h('small', {}, was)),
     !besideName && mark);
   el.style.setProperty('--order', order);
   if (when === 'current') el.style.setProperty('--elapsed', elapsed(booking, view.time));

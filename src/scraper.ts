@@ -185,7 +185,7 @@ function pageProblem(html: string): string | undefined {
 function parseServices(html: string): string[] {
   const $ = cheerio.load(html);
   const [header, ...rows] = $('table.table-master-issue').first().find('tr').toArray()
-    .map(row => $(row).find('th, td').toArray().map(cell => cleanText($(cell).text())));
+    .map(row => cellTexts($, $(row)));
   const id = header?.indexOf('ID') ?? -1;
   const name = header?.indexOf('Назва') ?? -1;
   if (id < 0 || name < 0) throw new Error('the table of services looks different');
@@ -196,6 +196,6 @@ export function cleanText(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
 }
 
-export function columnTitles($: cheerio.CheerioAPI, $row: ReturnType<cheerio.CheerioAPI>): string[] {
-  return $row.closest('table').find('thead tr').last().find('th, td').toArray().map(cell => cleanText($(cell).text()));
+export function cellTexts($: cheerio.CheerioAPI, $row: ReturnType<cheerio.CheerioAPI>): string[] {
+  return $row.find('th, td').toArray().map(cell => cleanText($(cell).text()));
 }

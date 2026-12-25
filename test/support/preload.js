@@ -24,9 +24,6 @@ process.channel?.unref();
 const SHORTER = { 500: 10, 1500: 10, 600000: 3000 };
 const realSetTimeout = setTimeout;
 global.setTimeout = (fn, ms, ...args) => realSetTimeout(fn, SHORTER[ms] ?? ms, ...args);
-const timers = require('timers/promises');
-const realWait = timers.setTimeout;
-timers.setTimeout = (ms, ...args) => realWait(SHORTER[ms] ?? ms, ...args);
 const realLimit = AbortSignal.timeout;
 AbortSignal.timeout = ms => realLimit.call(AbortSignal, Math.min(ms, 1000));
 

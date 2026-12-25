@@ -1,5 +1,4 @@
 import path from 'path';
-import { setTimeout as wait } from 'timers/promises';
 import { kyivDate } from './app/dates';
 import { DATA_DIR, errorText, readJson, tryWriteJson } from './files';
 import { Booking } from './types';
@@ -13,10 +12,9 @@ const PAUSE_AFTER_FAILURE_MS = 60 * 60 * 1000;
 
 interface Known {
   date: string;
-  /** The booking as it was when its details were read. */
-  readFor?: string;
-  readAt?: number;
   triedAt: number;
+  /** The booking as it was at that time; missing if the attempt failed. */
+  readFor?: string;
   service?: string;
 }
 
@@ -32,7 +30,8 @@ export class Services {
 
   constructor(
     private fetchServices: (bookingId: string) => Promise<string[]>,
-    private file: string = SERVICES_FILE
+    private file: string = SERVICES_FILE,
+    private pauseMs: number = PAUSE_MS
   ) {
     try {
       this.known = readJson<Record<string, Known>>(file) ?? {};
@@ -56,14 +55,13 @@ export class Services {
     if (!due.length) return;
 
     for (const booking of due.slice(0, MAX_PER_ROUND)) {
-      await wait(PAUSE_MS);
-      const known: Known = { ...this.known[booking.id], date: booking.rawDate, triedAt: now };
+      await new Promise(resolve => setTimeout(resolve, this.pauseMs));
+      const known: Known = { date: booking.rawDate, triedAt: now, service: this.of(booking.id) };
       this.known[booking.id] = known;
       try {
         const names = await this.fetchServices(booking.id);
         if (names.length) known.service = names.join(', ');
         known.readFor = describe(booking);
-        known.readAt = now;
       } catch (error) {
         console.error(`Could not read the service of booking ${booking.id}, pausing for an hour:`, errorText(error));
         this.pausedUntil = now + PAUSE_AFTER_FAILURE_MS;
@@ -80,6 +78,6 @@ export class Services {
 
   private isDue(booking: Booking, now: number): boolean {
     const known = this.known[booking.id];
-    return !known?.readAt || known.readFor !== describe(booking) || now - known.readAt >= READ_AGAIN_AFTER_MS;
+    return known?.readFor !== describe(booking) || now - known.triedAt >= READ_AGAIN_AFTER_MS;
   }
 }
