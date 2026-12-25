@@ -14,13 +14,15 @@ const nothing = { newBookings: [], cancelledBookings: [], changedBookings: [] };
 function check(name, run, now = NOW) {
   it(name, async () => {
     const box = await createBox({ now });
+    box.services = {};
     const { ScheduleWriter } = box.require('schedule-file.js');
-    const writer = new ScheduleWriter(box.data('schedule.json'));
+    const writer = new ScheduleWriter(id => box.services[id], box.data('schedule.json'));
     const days = Object.fromEntries(Array.from({ length: 8 }, (_, i) =>
       [box.require('app/dates.js').addDays('2026-12-25', i), []]));
     days['2026-12-25'] = [booking(1, '2026-12-25')];
     days['2026-12-26'] = [booking(2, '2026-12-26', '12:00 - 13:00'), booking(3, '2026-12-26')];
     box.days = days;
+    box.writer = writer;
     box.write = (diff = {}, at = now) => writer.record(days, { ...nothing, ...diff }, new Date(at));
     box.write();
     try {
@@ -165,6 +167,25 @@ describe('app', { concurrency: 8 }, () => {
     assert.equal(two.url, '/#day=2026-12-25&booking=1');
     await sleep(4000);
     assert.equal(box.push.received.length, 2);
+  });
+
+  check('a notification names the service only if it is known, and a service alone sends none', async box => {
+    const app = await box.startApp();
+    const phone = await subscribedPhone(box, app);
+    const add = async (id, count) => {
+      const added = booking(id, '2026-12-28', '16:00 - 17:00');
+      box.days['2026-12-28'].push(added);
+      box.write({ newBookings: [added] });
+      return (await pushes(box, count))[count - 1].body;
+    };
+    box.services[9] = 'Моделювання брів, Фарбування брів або вій';
+    assert.equal(await add(9, 1), 'Клієнтка 9: понеділок, 28 грудня, 16:00. Моделювання брів, Фарбування брів або вій');
+    assert.equal(await add(10, 2), 'Клієнтка 10: понеділок, 28 грудня, 16:00');
+    box.services[10] = 'Вечірній ТОП';
+    box.writer.updateServices();
+    await sleep(4000);
+    assert.equal(box.push.received.length, 2);
+    assert.equal((await phone.get('/api/schedule')).json.days[3].bookings.find(b => b.id === '10').service, 'Вечірній ТОП');
   });
 
   check('changes found while the app was down are sent once it is back, old ones are not repeated', async box => {
@@ -331,6 +352,13 @@ describe('app', { concurrency: 8 }, () => {
     ] }) };
     assert.deepEqual(await show('small', '2026-12-25T10:05:00Z', online),
       ['через ', 'countdown to 14:00', '14:00', 'Клієнтка', 'Довге Імʼя', 'потім ще 2 · 12:00']);
+    const withService = { status: 200, text: online.text.replace('"client":"Клієнтка Довге', '"service":"Вечірній ТОП",$&') };
+    assert.deepEqual(await show('medium', '2026-12-25T10:05:00Z', withService),
+      ['через ', 'countdown to 14:00', '14:00', 'Клієнтка Довге Імʼя', 'Вечірній ТОП', 'Потім', '15:00', 'Перша К.', '15:00', 'Соломія', 'оновлено о 12:00']);
+    assert.ok(!(await show('small', '2026-12-25T10:05:00Z', withService)).includes('Вечірній ТОП'));
+    const long = { status: 200, text: withService.text.replace('Вечірній ТОП', 'Моделювання брів, Фарбування брів або вій') };
+    assert.deepEqual((await show('medium', '2026-12-25T10:05:00Z', long)).slice(3, 6), ['Клієнтка', 'Довге Імʼя', 'Потім']);
+    await show('small', '2026-12-25T10:05:00Z', online);
     assert.deepEqual(await show('medium', '2026-12-25T09:05:00Z', undefined),
       ['через ', 'countdown to 14:00', '14:00', 'Клієнтка', 'Довге Імʼя', 'Потім', '15:00', 'Перша К.', '15:00', 'Соломія', 'оновлено о 12:00']);
     // Two at the same time, the last ones still here, all done, and data from yesterday.
@@ -383,7 +411,7 @@ async function runWidget(script, { family, now, files, answer }) {
     Device: { isUsingDarkAppearance: () => false },
     Color: class {}, Size: Shape, Rect: Shape,
     DrawContext: class { setFillColor() {} fillRect() {} fillEllipse() {} getImage() {} },
-    Font: { boldSystemFont: font, systemFont: font, semiboldSystemFont: font, blackSystemFont: font },
+    Font: { boldSystemFont: font, systemFont: font, semiboldSystemFont: font, blackSystemFont: font, mediumSystemFont: font },
     ListWidget: function () { return stack(); },
     FileManager: { local: () => ({
       documentsDirectory: () => '', joinPath: (a, b) => b, fileExists: f => f in files,

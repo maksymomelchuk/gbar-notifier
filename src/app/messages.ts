@@ -27,11 +27,12 @@ const dayUrl = (date: string, bookingId = '') => `/#day=${date}&booking=${encode
 
 const TITLES = { new: 'Новий запис', changed: 'Запис змінено', cancelled: 'Запис скасовано' };
 
-function describe({ date, booking, was }: ScheduleChange, today: string): string {
+function describe({ kind, date, booking, was }: ScheduleChange, today: string): string {
   const when = was && was.date !== date
     ? `${dayName(was.date, today)}, ${was.start} → ${dayName(date, today)}, ${booking.start}`
     : `${dayName(date, today)}, ${was ? `${was.start} → ` : ''}${booking.start}`;
-  return `${booking.client}: ${when}`;
+  const service = kind === 'new' && booking.service ? `. ${booking.service}` : '';
+  return `${booking.client}: ${when}${service}`;
 }
 
 /** One notification, however many changes one poll has found. */

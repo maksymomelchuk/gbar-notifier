@@ -15,7 +15,7 @@ class PreviewDate extends Date {
 
 const font = weight => size => ({ weight, size });
 const Font = {
-  systemFont: font(400), semiboldSystemFont: font(600), boldSystemFont: font(700), blackSystemFont: font(900),
+  systemFont: font(400), mediumSystemFont: font(500), semiboldSystemFont: font(600), boldSystemFont: font(700), blackSystemFont: font(900),
 };
 class Size { constructor(width, height) { Object.assign(this, { width, height }); } }
 class Rect { constructor(x, y, width, height) { Object.assign(this, { x, y, width, height }); } }

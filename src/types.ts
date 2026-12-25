@@ -4,8 +4,6 @@ export interface Booking {
   time: string;
   client: string;
   rawDate: string;
-  /** Only if the list page has such a column. */
-  service?: string;
 }
 
 /**

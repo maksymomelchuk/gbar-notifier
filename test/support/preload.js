@@ -19,10 +19,13 @@ process.on('message', ({ now }) => {
 });
 process.channel?.unref();
 
-// Long waits made short: the scraper's pause between two pages, and the limit for a whole check.
-const SHORTER = { 500: 10, 600000: 3000 };
+// Long waits made short: the scraper's pauses between two pages and between two bookings' details,
+// and the limit for a whole check.
+const SHORTER = { 500: 10, 1500: 10, 600000: 3000 };
 const realSetTimeout = setTimeout;
 global.setTimeout = (fn, ms, ...args) => realSetTimeout(fn, SHORTER[ms] ?? ms, ...args);
+const realLimit = AbortSignal.timeout;
+AbortSignal.timeout = ms => realLimit.call(AbortSignal, Math.min(ms, 1000));
 
 const lookup = dns.lookup;
 dns.lookup = (host, ...rest) => {
