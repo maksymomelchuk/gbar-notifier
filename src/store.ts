@@ -3,6 +3,9 @@ import { kyivDate } from './app/dates';
 import { DATA_DIR, errorText, readJson, tryWriteJson } from './files';
 import { Booking, BookingsByDate, BookingMap, BookingChange, DiffResult } from './types';
 
+// The 20:00 poll and the 20:00 summary are seconds apart: that is one look, not two.
+const CONFIRM_AFTER_MS = 60 * 1000;
+
 export default class BookingStore {
   private filePath: string;
   private watchedPath: string;
@@ -13,6 +16,7 @@ export default class BookingStore {
   // day that just entered the look-ahead window) aren't new — that date simply hasn't
   // been looked at before.
   private watchedDates = new Set<string>();
+  private emptySince = new Map<string, number>();
 
   constructor(filePath: string = path.join(DATA_DIR, 'bookings.json')) {
     this.filePath = filePath;
@@ -35,10 +39,25 @@ export default class BookingStore {
     }
   }
 
-  /** True if days that had several bookings between them now have none at all. */
-  looksEmptied(currentByDate: BookingsByDate): boolean {
-    const known = Object.values(this.stored).filter(b => currentByDate[b.rawDate]);
-    return known.length > 1 && Object.values(currentByDate).every(bookings => !bookings?.length);
+  /**
+   * Days that have just lost several bookings at once, alone or together. That is more likely
+   * a GBar glitch than cancellations, so it counts only when a later check sees it too.
+   */
+  unconfirmedEmptyDays(currentByDate: BookingsByDate): string[] {
+    const known = Object.values(this.stored).filter(b => currentByDate[b.rawDate]).map(b => b.rawDate);
+    const allEmpty = Object.values(currentByDate).every(bookings => !bookings?.length);
+
+    return Object.keys(currentByDate).filter(date => {
+      if (!currentByDate[date]) return false;
+      const lost = currentByDate[date].length ? 0 : known.filter(d => d === date).length;
+      if (!lost || (allEmpty ? known.length : lost) < 2) {
+        this.emptySince.delete(date);
+        return false;
+      }
+      const since = this.emptySince.get(date) ?? Date.now();
+      this.emptySince.set(date, since);
+      return Date.now() - since < CONFIRM_AFTER_MS;
+    });
   }
 
   diff(currentByDate: BookingsByDate): DiffResult {

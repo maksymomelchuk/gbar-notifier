@@ -15,7 +15,11 @@ pm2 logs gbar-notifier --lines 40 --nostream
 ls -l data                    # schedule.json has appeared
 ```
 
-Maksym's test chat gets one message, "Перевірка сторінки GBar", with the column titles and one masked row. It is sent once per server. It shows whether GBar has a service column.
+Maksym's test chat gets one message, "Перевірка сторінки GBar", with the column titles and one masked row. It is sent once per server. It shows whether GBar has a service column. The line "Днів без таблиці" is information only: a bookings page without a table counts as a day without bookings.
+
+How a page is judged: the title must contain "Записи до мене" and the page must be complete, otherwise that day counts as not read and keeps its last known bookings. When one day loses two or more bookings at once, or the whole week goes empty, it is announced only after a second check, about 5 minutes later.
+
+After 5 failed checks in a row Maksym's test chat gets "Помилка скрапера" with the reason. If it says the page title is different, open the bookings list in GBar. If the list works there, GBar has renamed the page: change `BOOKINGS_TITLE` in `src/scraper.ts`.
 
 ## 2. Start the app
 

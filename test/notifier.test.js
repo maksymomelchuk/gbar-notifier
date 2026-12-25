@@ -10,6 +10,7 @@ const week = () => ({
   [FRIDAY]: [booking(1), booking(2, '12:00 - 13:00')],
   '2026-12-28': [booking(3)],
 });
+const NO_TABLE = { text: '<p>Немає записів</p>' };
 const kinds = box => box.readData('schedule.json').changes.map(c => `${c.kind} ${c.booking.id}`);
 
 function check(name, options, run) {
@@ -120,9 +121,9 @@ describe('notifier', { concurrency: 8 }, () => {
 
   check('a broken, cut-off or empty page is not a cancellation', {}, async box => {
     const notifier = await box.startNotifier();
-    box.gbar.page = date => (date === FRIDAY ? '<h1>Помилка</h1>' : undefined);
+    box.gbar.page = date => (date === FRIDAY ? { text: '<h1>Помилка</h1>', title: 'Помилка' } : undefined);
     await box.poll(notifier, '2026-12-25T10:05:00Z');
-    box.gbar.page = () => '<table><tbody><tr><td>';
+    box.gbar.page = () => ({ text: '<table><tbody><tr><td>' });
     await box.poll(notifier, '2026-12-25T10:10:00Z');
     box.gbar.page = () => 500;
     await box.poll(notifier, '2026-12-25T10:15:00Z');
@@ -130,7 +131,7 @@ describe('notifier', { concurrency: 8 }, () => {
     assert.ok(readAt < '2026-12-25T10:04');
 
     // All days empty at once: believed only when seen twice.
-    box.gbar.page = () => '<table><tbody></tbody></table>';
+    box.gbar.page = () => NO_TABLE;
     await box.poll(notifier, '2026-12-25T10:20:00Z');
     box.gbar.page = undefined;
     await box.poll(notifier, '2026-12-25T10:25:00Z');
@@ -142,6 +143,83 @@ describe('notifier', { concurrency: 8 }, () => {
     assert.deepEqual(box.telegram.to('hers'), []);
     await box.poll(notifier, '2026-12-25T10:35:00Z');
     assert.match(box.telegram.to('hers')[0], /Скасовані записи \(3\)/);
+    assert.equal(box.gbar.logins, 0);
+  });
+
+  check('a bookings page without a table is a day without bookings', {}, async box => {
+    const monday = '2026-12-28';
+    box.gbar.page = date => (box.gbar.days[date]?.length ? undefined : NO_TABLE);
+    const notifier = await box.startNotifier();
+    const { days } = box.readData('schedule.json');
+    assert.equal(Object.keys(days).length, 8);
+    assert.deepEqual(days['2026-12-26'].bookings, []);
+
+    // The last booking of a day is cancelled: announced at once.
+    box.gbar.days[monday] = [];
+    await box.poll(notifier, '2026-12-25T10:05:00Z');
+    assert.deepEqual(kinds(box), ['cancelled 3']);
+    assert.deepEqual(box.readData('schedule.json').days[monday].bookings, []);
+    assert.equal(box.telegram.to('hers').length, 1);
+
+    // The first booking on a day that had no table is new.
+    box.gbar.days['2026-12-26'] = [booking(6)];
+    await box.poll(notifier, '2026-12-25T10:10:00Z');
+    assert.deepEqual(kinds(box), ['cancelled 3', 'new 6']);
+  });
+
+  check('a cut-off page or a page with another title is not an empty day', {}, async box => {
+    const notifier = await box.startNotifier();
+    const pages = [{ ...NO_TABLE, end: '' }, { ...NO_TABLE, title: 'Технічні роботи' }, { ...NO_TABLE, title: '' }, { end: '' }];
+    for (const [i, page] of pages.entries()) {
+      box.gbar.page = date => (date === '2026-12-28' ? page : undefined);
+      await box.poll(notifier, `2026-12-25T10:${10 + i * 5}:00Z`);
+      assert.ok(box.readData('schedule.json').days['2026-12-28'].readAt < '2026-12-25T10:04');
+    }
+    assert.deepEqual(kinds(box), []);
+    assert.deepEqual(box.telegram.to('hers'), []);
+  });
+
+  check('one day losing several bookings at once is announced only when seen again', {}, async box => {
+    const notifier = await box.startNotifier();
+    box.gbar.page = date => (date === FRIDAY ? NO_TABLE : undefined);
+    box.gbar.days['2026-12-28'].push(booking(4));
+    // Other days are announced as usual, and the day keeps its bookings in the app.
+    assert.match(await box.poll(notifier, '2026-12-25T10:05:00Z'), /Suddenly empty/);
+    assert.deepEqual(kinds(box), ['new 4']);
+    assert.equal(box.readData('schedule.json').days[FRIDAY].bookings.length, 2);
+
+    // A glitch: the bookings are back, so the next empty page is a first look again.
+    box.gbar.page = undefined;
+    await box.poll(notifier, '2026-12-25T10:10:00Z');
+    box.gbar.page = date => (date === FRIDAY ? NO_TABLE : undefined);
+    await box.poll(notifier, '2026-12-25T10:15:00Z');
+    assert.deepEqual(kinds(box), ['new 4']);
+
+    await box.poll(notifier, '2026-12-25T10:20:00Z');
+    assert.deepEqual(kinds(box), ['new 4', 'cancelled 1', 'cancelled 2']);
+    assert.deepEqual(box.readData('schedule.json').days[FRIDAY].bookings, []);
+  });
+
+  check('the poll and the summary of 20:00 are not two looks', { now: '2026-12-25T17:56:00Z' }, async box => {
+    const notifier = await box.startNotifier();
+    box.gbar.page = () => NO_TABLE;
+    await box.poll(notifier, '2026-12-25T18:00:00Z', /Evening summary skipped/);
+    assert.deepEqual(box.telegram.to('hers'), []);
+    await box.poll(notifier, '2026-12-25T18:05:00Z');
+    assert.deepEqual(kinds(box), ['cancelled 1', 'cancelled 2', 'cancelled 3']);
+  });
+
+  check('a changed page title gives one alert that says what to look at', {}, async box => {
+    const notifier = await box.startNotifier();
+    box.gbar.title = 'Мої <b>візити';
+    for (const minute of ['05', '10', '15', '20', '25']) await box.poll(notifier, `2026-12-25T10:${minute}:00Z`);
+    const alerts = box.telegram.to('maksym').filter(text => text.includes('Помилка скрапера'));
+    assert.equal(alerts.length, 1);
+    assert.match(alerts[0], /5 помилок поспіль/);
+    assert.match(alerts[0], /«Мої &lt;b&gt;візити», а має бути «Записи до мене»/);
+    assert.match(alerts[0], /BOOKINGS_TITLE у src\/scraper\.ts/);
+    assert.deepEqual(box.telegram.to('hers'), []);
+    assert.deepEqual(kinds(box), []);
     assert.equal(box.gbar.logins, 0);
   });
 

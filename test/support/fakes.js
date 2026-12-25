@@ -15,9 +15,12 @@ async function body(req) {
   return Buffer.concat(chunks);
 }
 
-/** Stands in for pro.gbar.com.ua. `days` holds the bookings, `logins` counts what the account owner would be told. */
+/**
+ * Stands in for pro.gbar.com.ua. `days` holds the bookings, `logins` counts what the account owner
+ * would be told. `page(date)` may return 500 or { text, title, end } to change parts of a page.
+ */
 async function fakeGBar() {
-  const gbar = { days: {}, logins: 0, password: 'right', sessions: new Set(['good']), page: undefined, asked: [] };
+  const gbar = { days: {}, logins: 0, password: 'right', sessions: new Set(['good']), page: undefined, asked: [], title: 'Записи до мене  - Test Studio' };
 
   const table = date => `<table><thead><tr><th>№</th><th>Дата</th><th>Клієнт</th><th>Послуги</th></tr></thead><tbody>${
     (gbar.days[date] ?? []).map(b => `<tr><td><a href="/issue/${b.id}">${b.id}</a></td>
@@ -26,8 +29,8 @@ async function fakeGBar() {
 
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://gbar');
-    const html = (text, headers = {}) => res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', ...headers })
-      .end(`<!doctype html><html><head><title>GBar</title></head><body>${text}</body></html>`);
+    const html = (text, title = 'GBar', end = '</body></html>') => res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+      .end(`<!doctype html><html><head><title>${title}</title></head><body>${text}${end}`);
 
     if (url.pathname === '/login') {
       const form = '<form method="post" action="/login"><input name="login"><input name="password"><input type="submit" value="Увійти"></form>';
@@ -49,7 +52,8 @@ async function fakeGBar() {
     if (date) gbar.asked.push(date);
     const custom = gbar.page?.(date);
     if (custom === 500) return res.writeHead(500).end();
-    html(custom ?? table(date));
+    const { text = table(date), title = gbar.title, end } = custom ?? {};
+    html(text, title, end);
   });
   gbar.url = `http://127.0.0.1:${await listen(server)}`;
   gbar.close = () => server.closeAllConnections() ?? server.close();

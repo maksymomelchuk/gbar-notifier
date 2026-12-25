@@ -1,7 +1,11 @@
 import axios, { AxiosInstance } from 'axios';
 import * as cheerio from 'cheerio';
 import { addDays, kyivDate } from './app/dates';
+import { errorText } from './files';
 import { Booking, BookingsByDate, ScraperConfig, ConnectionTestResult } from './types';
+
+/** In the <title> of the bookings page, with or without a table on it. */
+const BOOKINGS_TITLE = 'Записи до мене';
 
 export default class GBarScraper {
   private baseUrl: string;
@@ -37,12 +41,10 @@ export default class GBarScraper {
 
       const html = String(response.data);
       this.pages.set(date, html);
-      // An error page or a cut-off page has no complete table. Reading it as "no bookings"
-      // would announce every booking of that day as cancelled.
-      if (!html.includes('</table>')) {
-        throw new Error('page has no bookings table');
-      }
+      const problem = pageProblem(html);
+      if (problem) throw new Error(problem);
 
+      // A day without bookings may come as a page without a table: zero rows, zero bookings.
       return this.parseBookings(html, date);
     } catch (error) {
       if (error instanceof Error && error.message.startsWith('SESSION_EXPIRED')) throw error;
@@ -98,6 +100,7 @@ export default class GBarScraper {
     const allBookings: BookingsByDate = {};
     const today = kyivDate();
     this.pages.clear();
+    let lastError = '';
 
     for (let i = 0; i <= daysAhead; i++) {
       const dateStr = addDays(today, i);
@@ -112,12 +115,13 @@ export default class GBarScraper {
       } catch (error) {
         if (error instanceof Error && error.message.startsWith('SESSION_EXPIRED')) throw error;
         console.error(`Failed to fetch ${dateStr}, skipping...`);
+        lastError = errorText(error);
         allBookings[dateStr] = null;
       }
     }
 
     if (Object.values(allBookings).every(bookings => bookings === null)) {
-      throw new Error('GBar: no day could be read');
+      throw new Error(`Не вдалося прочитати жодного дня. ${lastError}`);
     }
 
     return allBookings;
@@ -149,6 +153,22 @@ export default class GBarScraper {
       return { success: false, error: error instanceof Error ? error.message : String(error) };
     }
   }
+}
+
+/**
+ * Why a page can't be trusted, if it can't. Reading an error page or a cut-off page as "no
+ * bookings" would announce every booking of that day as cancelled.
+ */
+function pageProblem(html: string): string | undefined {
+  const title = cleanText(cheerio.load(html)('title').first().text());
+  if (!title.replace(/\s/g, '').includes(BOOKINGS_TITLE.replace(/\s/g, ''))) {
+    return `Заголовок сторінки «${title.slice(0, 80)}», а має бути «${BOOKINGS_TITLE}». ` +
+      'Відкрий список записів у GBar: якщо він працює, GBar змінив заголовок, і треба виправити BOOKINGS_TITLE у src/scraper.ts.';
+  }
+  if (!/<\/html\s*>/i.test(html) || (/<table\b/i.test(html) && !/<\/table\s*>/i.test(html))) {
+    return 'Сторінка записів прийшла не повністю.';
+  }
+  return undefined;
 }
 
 export function cleanText(text: string): string {

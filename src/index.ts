@@ -72,7 +72,6 @@ const LOGIN_RETRY_MAX_MS = 60 * 60 * 1000;
 let isFirstRun = true;
 let sessionExpiredNotified = false;
 let consecutiveErrors = 0;
-let emptiedOnce = false;
 let refreshInFlight: Promise<boolean> | null = null;
 
 // Every GBar login attempt pings the account owner via GBar's own Telegram bot,
@@ -156,12 +155,14 @@ async function checkBookings(): Promise<BookingsByDate> {
   loginFailures = 0;
   nextLoginAttemptAt = 0;
 
-  // A whole week cancelled at once is far more likely a GBar glitch, so it has to be seen twice.
-  if (store.looksEmptied(currentBookings) && !emptiedOnce) {
-    emptiedOnce = true;
-    throw new Error('GBar shows no bookings at all, checking again at the next poll');
+  const unconfirmed = store.unconfirmedEmptyDays(currentBookings);
+  if (unconfirmed.length) {
+    if (Object.values(currentBookings).every(bookings => !bookings?.length)) {
+      throw new Error('GBar shows no bookings at all, checking again at the next poll');
+    }
+    console.log(`Suddenly empty, checking again at the next poll: ${unconfirmed.join(', ')}`);
+    for (const date of unconfirmed) currentBookings[date] = null;
   }
-  emptiedOnce = false;
 
   const changes = store.diff(currentBookings);
   const { newBookings, cancelledBookings, changedBookings } = changes;
