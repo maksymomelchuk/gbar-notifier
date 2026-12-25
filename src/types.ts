@@ -4,6 +4,8 @@ export interface Booking {
   time: string;
   client: string;
   rawDate: string;
+  /** Only if the list page has such a column. */
+  service?: string;
 }
 
 /**
@@ -22,6 +24,8 @@ export interface BookingChange {
   newDate: string;
   oldClient: string;
   newClient: string;
+  before: Booking;
+  after: Booking;
 }
 
 export interface DiffResult {
@@ -36,6 +40,7 @@ export interface AppConfig {
   telegramToken: string;
   telegramChatId: string;
   testTelegramChatId?: string;
+  telegramBookings: boolean;
   pollIntervalMinutes: number;
   daysAhead: number;
   gbarLogin?: string;

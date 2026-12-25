@@ -6,6 +6,7 @@ import GBarScraper from "./scraper";
 import TelegramBot from "./telegram";
 import { loginAndGetCookies } from "./auth";
 import { BookingsByDate } from "./types";
+import { kyivDate } from "./app/dates";
 
 async function test(): Promise<void> {
   console.log("=== GBar Notifier - Connection Test ===\n");
@@ -73,7 +74,7 @@ async function test(): Promise<void> {
   // 4. Fetch today's bookings
   console.log("\n4. Fetching today's bookings...");
   try {
-    const today = new Date().toISOString().split("T")[0];
+    const today = kyivDate();
     const bookings = await scraper.fetchBookingsForDate(today);
     console.log(`   OK: Found ${bookings.length} booking(s) for today`);
     bookings.forEach((b) => {

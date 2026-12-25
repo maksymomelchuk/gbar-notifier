@@ -1,3 +1,4 @@
+import fs from 'fs';
 import path from 'path';
 import dotenv from 'dotenv';
 dotenv.config({ path: path.resolve(__dirname, '..', '.env') });
@@ -6,20 +7,36 @@ import cron from 'node-cron';
 import GBarScraper from './scraper';
 import TelegramBot from './telegram';
 import BookingStore from './store';
-import { loginAndGetCookies } from './auth';
+import { kyivDate } from './app/dates';
+import { DATA_DIR, errorText, escapeHtml, readJson, tryWriteJson } from './files';
+import { ScheduleWriter } from './schedule-file';
+import { runStructureCheck } from './structure-check';
 import { AppConfig, BookingsByDate } from './types';
 
+const SESSION_FILE = path.join(DATA_DIR, 'session.json');
+
 const rawConfig = {
-  cookieString: process.env.GBAR_COOKIE_STRING || '',
+  cookieString: process.env.GBAR_COOKIE_STRING || loadSession(),
   baseUrl: process.env.GBAR_BASE_URL || 'https://pro.gbar.com.ua',
   telegramToken: process.env.TELEGRAM_BOT_TOKEN,
   telegramChatId: process.env.TELEGRAM_CHAT_ID,
   testTelegramChatId: process.env.TEST_TELEGRAM_CHAT_ID || undefined,
+  telegramBookings: process.env.TELEGRAM_BOOKINGS !== 'off',
   pollIntervalMinutes: parseInt(process.env.POLL_INTERVAL_MINUTES || '') || 5,
   daysAhead: parseInt(process.env.DAYS_AHEAD || '') || 7,
   gbarLogin: process.env.GBAR_LOGIN,
   gbarPassword: process.env.GBAR_PASSWORD,
 };
+
+// A restart with a session that still works needs no GBar login.
+function loadSession(): string {
+  try {
+    return readJson<{ cookieString: string }>(SESSION_FILE)?.cookieString ?? '';
+  } catch (error) {
+    console.error('Saved GBar session is unreadable:', errorText(error));
+    return '';
+  }
+}
 
 function validateConfig(): AppConfig {
   const missing: string[] = [];
@@ -47,6 +64,7 @@ const config = validateConfig();
 const scraper = new GBarScraper(config);
 const bot = new TelegramBot(config.telegramToken, config.telegramChatId);
 const store = new BookingStore();
+const schedule = new ScheduleWriter();
 
 const LOGIN_RETRY_BASE_MS = 5 * 60 * 1000;
 const LOGIN_RETRY_MAX_MS = 60 * 60 * 1000;
@@ -54,6 +72,7 @@ const LOGIN_RETRY_MAX_MS = 60 * 60 * 1000;
 let isFirstRun = true;
 let sessionExpiredNotified = false;
 let consecutiveErrors = 0;
+let emptiedOnce = false;
 let refreshInFlight: Promise<boolean> | null = null;
 
 // Every GBar login attempt pings the account owner via GBar's own Telegram bot,
@@ -86,27 +105,28 @@ async function attemptLogin(): Promise<boolean> {
   }
 
   console.log('Attempting automatic cookie refresh...');
+  // Loaded only when needed: it brings in Puppeteer, and logins are rare now.
+  const { loginAndGetCookies } = await import('./auth');
   const result = await loginAndGetCookies(
     { login: config.gbarLogin, password: config.gbarPassword },
     config.baseUrl
   );
 
+  // Counts as a failure until a poll succeeds: a login that "works" but gives a useless
+  // session must back off too.
+  loginFailures++;
+  const delay = Math.min(LOGIN_RETRY_BASE_MS * 2 ** (loginFailures - 1), LOGIN_RETRY_MAX_MS);
+  nextLoginAttemptAt = Date.now() + delay;
+
   if (result.success && result.cookieString) {
     scraper.updateCookies(result.cookieString);
     config.cookieString = result.cookieString;
-    loginFailures = 0;
-    nextLoginAttemptAt = 0;
+    tryWriteJson(SESSION_FILE, { cookieString: result.cookieString });
     console.log('Cookie refresh successful');
     return true;
   }
 
-  loginFailures++;
-  if (result.credentialsRejected) {
-    credentialsRejected = true;
-  } else {
-    const delay = Math.min(LOGIN_RETRY_BASE_MS * 2 ** (loginFailures - 1), LOGIN_RETRY_MAX_MS);
-    nextLoginAttemptAt = Date.now() + delay;
-  }
+  if (result.credentialsRejected) credentialsRejected = true;
   console.error('Cookie refresh failed:', result.error);
   return false;
 }
@@ -121,58 +141,99 @@ async function trySend(label: string, send: () => Promise<void>): Promise<boolea
   }
 }
 
-async function poll(isRetry: boolean = false): Promise<void> {
+// Alerts are for Maksym. Once her booking messages are off, the main chat gets nothing.
+async function sendAlert(label: string, send: () => Promise<void>): Promise<boolean> {
+  if (!config.telegramBookings && !config.testTelegramChatId) {
+    console.error(`${label}: TEST_TELEGRAM_CHAT_ID is not set, so it is only logged`);
+    return true;
+  }
+  return trySend(label, send);
+}
+
+/** Reads GBar, records what changed and announces it. */
+async function checkBookings(): Promise<BookingsByDate> {
+  const currentBookings = await scraper.fetchUpcomingBookings(config.daysAhead);
+  loginFailures = 0;
+  nextLoginAttemptAt = 0;
+
+  // A whole week cancelled at once is far more likely a GBar glitch, so it has to be seen twice.
+  if (store.looksEmptied(currentBookings) && !emptiedOnce) {
+    emptiedOnce = true;
+    throw new Error('GBar shows no bookings at all, checking again at the next poll');
+  }
+  emptiedOnce = false;
+
+  const changes = store.diff(currentBookings);
+  const { newBookings, cancelledBookings, changedBookings } = changes;
+
+  // Save before notifying: if a send fails, the changes that were already sent
+  // must not be detected (and re-sent) again on every following poll.
+  schedule.record(currentBookings, changes);
+  store.update(currentBookings);
+
+  const announce = async (label: string, count: number, send: () => Promise<void>) => {
+    if (!count) return;
+    console.log(`Found ${count} ${label}`);
+    if (config.telegramBookings) await trySend(label, send);
+  };
+  await announce('new booking(s)', newBookings.length, () => bot.notifyNewBookings(newBookings));
+  await announce('cancelled booking(s)', cancelledBookings.length, () => bot.notifyCancelledBookings(cancelledBookings));
+  await announce('changed booking(s)', changedBookings.length, () => bot.notifyChangedBookings(changedBookings));
+
+  if (!newBookings.length && !cancelledBookings.length && !changedBookings.length) {
+    console.log('No changes detected');
+  }
+
+  await runStructureCheck(scraper.pages, async report => {
+    if (!config.testTelegramChatId) return console.log(report);
+    await bot.sendMessage(escapeHtml(report), 'HTML', config.testTelegramChatId);
+  }).catch(error => console.error('Structure check failed:', errorText(error)));
+  scraper.pages.clear();
+
+  return currentBookings;
+}
+
+// The 20:00 poll and the 20:00 summary start together. Taking turns keeps each change
+// from being seen by both or by neither.
+let queue: Promise<void> = Promise.resolve();
+let waiting = 0;
+
+function inTurn(work: () => Promise<unknown>): Promise<void> {
+  waiting++;
+  queue = queue
+    .then(work)
+    .catch(error => console.error('Check failed:', errorText(error)))
+    .then(() => {
+      waiting--;
+    });
+  return queue;
+}
+
+/** Returns undefined if GBar could not be read. */
+async function poll(isRetry: boolean = false): Promise<BookingsByDate | undefined> {
   const timestamp = new Date().toLocaleString('uk-UA');
   console.log(`[${timestamp}] Polling for booking changes...`);
 
   try {
-    const currentBookings = await scraper.fetchUpcomingBookings(config.daysAhead);
+    const currentBookings = await checkBookings();
 
     consecutiveErrors = 0;
     sessionExpiredNotified = false;
 
     if (isFirstRun) {
-      store.update(currentBookings);
       isFirstRun = false;
 
       if (config.testTelegramChatId) {
-        console.log('First run - stored initial state. Sending smoke-test summary to TEST_TELEGRAM_CHAT_ID...');
-        await bot.notifyDailySummary(currentBookings, config.testTelegramChatId);
-        console.log('Smoke-test summary sent!');
+        console.log('First run. Sending smoke-test summary to TEST_TELEGRAM_CHAT_ID...');
+        await trySend('smoke-test summary', () => bot.notifyDailySummary(currentBookings, config.testTelegramChatId));
       } else {
-        console.log('First run - stored initial state. (TEST_TELEGRAM_CHAT_ID not set, skipping smoke-test summary)');
+        console.log('First run. (TEST_TELEGRAM_CHAT_ID not set, skipping smoke-test summary)');
       }
-      return;
     }
-
-    const { newBookings, cancelledBookings, changedBookings } = store.diff(currentBookings);
-
-    // Save before notifying: if a send fails, the changes that were already sent
-    // must not be detected (and re-sent) again on every following poll.
-    store.update(currentBookings);
-
-    if (newBookings.length > 0) {
-      console.log(`Found ${newBookings.length} new booking(s)`);
-      await trySend('new bookings', () => bot.notifyNewBookings(newBookings));
-    }
-
-    if (cancelledBookings.length > 0) {
-      console.log(`Found ${cancelledBookings.length} cancelled booking(s)`);
-      await trySend('cancelled bookings', () => bot.notifyCancelledBookings(cancelledBookings));
-    }
-
-    if (changedBookings.length > 0) {
-      console.log(`Found ${changedBookings.length} changed booking(s)`);
-      await trySend('changed bookings', () => bot.notifyChangedBookings(changedBookings));
-    }
-
-    if (!newBookings.length && !cancelledBookings.length && !changedBookings.length) {
-      console.log('No changes detected');
-    }
-
+    return currentBookings;
   } catch (error) {
     consecutiveErrors++;
-    const message = error instanceof Error ? error.message : String(error);
+    const message = errorText(error);
     console.error(`[${timestamp}] Error:`, message);
 
     if (message.startsWith('SESSION_EXPIRED') && !isRetry) {
@@ -185,7 +246,7 @@ async function poll(isRetry: boolean = false): Promise<void> {
       }
 
       if (!sessionExpiredNotified) {
-        sessionExpiredNotified = await trySend('session-expired alert', () =>
+        sessionExpiredNotified = await sendAlert('session-expired alert', () =>
           bot.notifySessionExpired(config.testTelegramChatId)
         );
       }
@@ -193,9 +254,11 @@ async function poll(isRetry: boolean = false): Promise<void> {
     }
 
     if (consecutiveErrors >= 5 && consecutiveErrors % 5 === 0) {
-      await trySend('scraper error alert', () =>
+      // In case the session is broken in a way we don't recognise, a restart must log in afresh.
+      fs.rmSync(SESSION_FILE, { force: true });
+      await sendAlert('scraper error alert', () =>
         bot.sendMessage(
-          `⚠️ <b>Помилка скрапера</b>\n\n${consecutiveErrors} помилок поспіль.\nОстання: ${message}`,
+          `⚠️ <b>Помилка скрапера</b>\n\n${consecutiveErrors} помилок поспіль.\nОстання: ${escapeHtml(message)}`,
           'HTML',
           config.testTelegramChatId
         )
@@ -205,33 +268,16 @@ async function poll(isRetry: boolean = false): Promise<void> {
 }
 
 function withoutToday(bookings: BookingsByDate): BookingsByDate {
-  const today = new Date().toISOString().split('T')[0];
-  const { [today]: _omit, ...rest } = bookings;
+  const { [kyivDate()]: _omit, ...rest } = bookings;
   return rest;
 }
 
 async function eveningSummary(): Promise<void> {
   console.log('Sending evening summary...');
-  try {
-    const currentBookings = await scraper.fetchUpcomingBookings(config.daysAhead);
-    await bot.notifyDailySummary(withoutToday(currentBookings));
-    store.update(currentBookings);
-    console.log('Evening summary sent!');
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (message.startsWith('SESSION_EXPIRED')) {
-      const refreshed = await refreshCookies();
-      if (refreshed) {
-        console.log('Retrying evening summary with fresh cookies...');
-        const currentBookings = await scraper.fetchUpcomingBookings(config.daysAhead);
-        await bot.notifyDailySummary(withoutToday(currentBookings));
-        store.update(currentBookings);
-        console.log('Evening summary sent!');
-        return;
-      }
-    }
-    console.error('Error sending evening summary:', message);
-  }
+  const currentBookings = await poll();
+  if (!currentBookings) return console.error('Evening summary skipped: GBar could not be read');
+  const sent = await trySend('evening summary', () => bot.notifyDailySummary(withoutToday(currentBookings)));
+  if (sent) console.log('Evening summary sent!');
 }
 
 async function start(): Promise<void> {
@@ -272,16 +318,23 @@ async function start(): Promise<void> {
   console.log('');
   console.log('Starting initial poll...');
 
-  await poll();
+  await inTurn(() => poll());
 
   const cronExpr = `*/${config.pollIntervalMinutes} * * * *`;
-  cron.schedule(cronExpr, () => poll());
+  cron.schedule(cronExpr, () => {
+    if (waiting) return console.log('Previous check is still running, skipping this poll');
+    return inTurn(() => poll());
+  });
   console.log(`Scheduled polling: ${cronExpr}`);
 
-  cron.schedule('0 20 * * *', eveningSummary, {
-    timezone: 'Europe/Kyiv'
-  });
-  console.log('Scheduled evening summary: 8:00 PM Kyiv time');
+  if (config.telegramBookings) {
+    cron.schedule('0 20 * * *', () => inTurn(eveningSummary), {
+      timezone: 'Europe/Kyiv'
+    });
+    console.log('Scheduled evening summary: 8:00 PM Kyiv time');
+  } else {
+    console.log('TELEGRAM_BOOKINGS=off: only alerts go to Telegram');
+  }
 
   console.log('\nNotifier is running! Press Ctrl+C to stop.\n');
 }

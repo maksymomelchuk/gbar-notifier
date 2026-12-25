@@ -4,7 +4,7 @@ import path from 'path';
 
 export type Handler = (req: http.IncomingMessage, res: http.ServerResponse, url: URL) => void | Promise<void>;
 
-const PUBLIC_DIR = path.join(__dirname, '..', '..', 'public');
+export const PUBLIC_DIR = path.join(__dirname, '..', '..', 'public');
 
 const CONTENT_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -21,7 +21,7 @@ export function listFiles(dir: string): Map<string, string> {
   const files = new Map<string, string>();
   for (const entry of fs.readdirSync(dir, { recursive: true, withFileTypes: true })) {
     if (!entry.isFile() || entry.name.startsWith('.')) continue;
-    const file = path.join(entry.parentPath, entry.name);
+    const file = path.join(entry.parentPath ?? entry.path, entry.name);
     files.set('/' + path.relative(dir, file).split(path.sep).join('/'), file);
   }
   return files;

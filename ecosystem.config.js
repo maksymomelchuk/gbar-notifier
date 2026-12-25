@@ -10,5 +10,13 @@ module.exports = {
       restart_delay: 30000,
       time: true,
     },
+    // The schedule app for the phone. Never talks to GBar, so restarting it is harmless.
+    {
+      name: 'gbar-app',
+      script: 'dist/app/index.js',
+      node_args: '--max-old-space-size=64',
+      exp_backoff_restart_delay: 1000,
+      time: true,
+    },
   ],
 };

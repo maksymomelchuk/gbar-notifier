@@ -1,5 +1,7 @@
 // window.PREVIEW exists only in the local preview: it forces a screen, a data state and a layout.
 const PREVIEW = window.PREVIEW;
+// Push, sign-out and the widget: everything the preview only pretends to do.
+const device = PREVIEW ? undefined : await import('/device.js');
 
 const DAYS = ['неділя', 'понеділок', 'вівторок', 'середа', 'четвер', 'пʼятниця', 'субота'];
 const DAYS_SHORT = ['Нд', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
@@ -56,7 +58,9 @@ function toast(text) {
   toastTimer = setTimeout(() => (toastBox.className = ''), 3000);
 }
 
+let shownScreens = 0;
 function show(...children) {
+  shownScreens++;
   root.replaceChildren(...children);
   window.scrollTo(0, 0);
 }
@@ -106,8 +110,11 @@ function age(from, now) {
 async function loadSchedule() {
   const query = PREVIEW ? `?state=${PREVIEW.state}` : '';
   try {
-    const res = await fetch(`/api/schedule${query}`);
-    if (res.status === 401) return { signedOut: true };
+    const res = await fetch(`/api/schedule${query}`, { signal: AbortSignal.timeout(8000) });
+    if (res.status === 401) {
+      localStorage.removeItem(SAVED_KEY);
+      return { signedOut: true };
+    }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const schedule = await res.json();
     if (PREVIEW?.state === 'offline') return { schedule, offline: true };
@@ -125,7 +132,10 @@ async function loadSchedule() {
 let selectedDate;
 
 async function scheduleScreen() {
+  const before = shownScreens;
   const { schedule, offline, signedOut } = await loadSchedule();
+  // Another screen was opened while this one was loading.
+  if (shownScreens !== before) return;
   if (signedOut) return signInScreen();
   if (!schedule) return noDataScreen();
 
@@ -146,6 +156,14 @@ async function scheduleScreen() {
 
   if (PREVIEW?.layout === 'day') dayLayout(view);
   else listLayout(view);
+}
+
+/** A tapped notification leads here. */
+async function openBooking(date, id) {
+  selectedDate = date;
+  await scheduleScreen();
+  const target = document.querySelector(`[data-booking="${CSS.escape(id)}"]`) ?? document.getElementById(`day-${date}`);
+  target?.scrollIntoView({ block: 'center' });
 }
 
 function noDataScreen() {
@@ -203,7 +221,7 @@ function bookingRow(booking, day, view) {
   const kind = booking.change?.kind;
   const when = timing(booking, day, view);
   const was = wasText(booking, day.date);
-  return h('li', { class: ['booking', kind, when].filter(Boolean).join(' ') },
+  return h('li', { class: ['booking', kind, when].filter(Boolean).join(' '), 'data-booking': booking.id },
     h('div', { class: 'time' },
       h('span', { class: 'start' }, booking.start),
       booking.end && h('span', { class: 'end' }, booking.end)),
@@ -308,7 +326,7 @@ function hourScale(day, view) {
     const clashes = items.filter(other => other.from < to && from < other.to);
     const kind = booking.change?.kind;
     const was = wasText(booking, day.date);
-    const block = h('li', { class: ['block', kind, timing(booking, day, view)].filter(Boolean).join(' ') },
+    const block = h('li', { class: ['block', kind, timing(booking, day, view)].filter(Boolean).join(' '), 'data-booking': booking.id },
       h('span', { class: 'client' }, booking.client),
       h('span', { class: 'service' },
         [booking.end ? `${booking.start}–${booking.end}` : booking.start, was?.toLowerCase() ?? booking.service].filter(Boolean).join(' · ')),
@@ -349,7 +367,10 @@ function signInScreen(message = '') {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ password: input.value.trim() }),
       });
-      if (res.ok) return notificationsScreen();
+      if (res.ok) {
+        notificationsOn = await device?.repairSubscription();
+        return notificationsOn ? scheduleScreen() : notificationsScreen();
+      }
       if (res.status === 429) error.textContent = lockedText((await res.json()).retryMinutes);
       else if (res.status === 401) error.textContent = WRONG_PASSWORD;
       else error.textContent = 'Сервер не відповідає. Спробуйте за хвилину.';
@@ -410,13 +431,27 @@ function notificationsScreen({ denied } = {}) {
 let notificationsOn = PREVIEW ? PREVIEW.state !== 'settings-off' : false;
 
 async function enableNotifications() {
-  // Subscribing to Web Push comes with the next stage; the preview only shows the result.
+  const result = await device?.enableNotifications() ?? 'on';
+  if (result === 'denied') return notificationsScreen({ denied: true });
+  if (result !== 'on') return toast(FAILED);
   notificationsOn = true;
   await scheduleScreen();
   toast('Сповіщення увімкнено');
 }
 
 // ---------- settings ----------
+
+const FAILED = 'Не вдалося. Перевірте інтернет і спробуйте ще раз.';
+
+/** Runs one of the actions in device.js and says how it went. */
+async function run(action, done) {
+  try {
+    await action?.();
+    done();
+  } catch {
+    toast(FAILED);
+  }
+}
 
 function settingsScreen() {
   const row = (title, text, action) => h('div', { class: 'row' },
@@ -431,21 +466,26 @@ function settingsScreen() {
       h('h2', {}, 'Сповіщення'),
       notificationsOn
         ? row('Увімкнені', 'Зміни одразу, підсумок о 20:00',
-          button('Перевірити', () => toast('Пробне сповіщення надіслано')))
+          button('Перевірити', () => run(device?.sendTest, () => toast('Пробне сповіщення надіслано'))))
         : row('Вимкнені', 'Ви не дізнаєтесь про нові записи', button('Увімкнути', () => notificationsScreen()))),
     h('section', { class: 'group' },
       h('h2', {}, 'Віджет'),
       row('Скрипт для Scriptable', 'Вставте його в застосунок Scriptable',
-        button('Копіювати', () => toast('Скрипт скопійовано'))),
+        button('Копіювати', () => run(device?.copyWidgetScript, () => toast('Скрипт скопійовано')))),
       row('Новий ключ', 'Старий віджет перестане оновлюватися',
         button('Замінити', () => confirmSheet('Замінити ключ віджета?',
-          'Після цього скопіюйте скрипт у Scriptable ще раз.', 'Замінити', () => toast('Ключ замінено'))))),
+          'Після цього скопіюйте скрипт у Scriptable ще раз.', 'Замінити', () => run(device?.replaceWidgetKey, () => toast('Ключ замінено')))))),
     h('section', { class: 'group' },
       h('h2', {}, 'Вхід'),
       button('Вийти на цьому телефоні', () => confirmSheet('Вийти на цьому телефоні?',
-        'Сповіщення сюди більше не надходитимуть. Щоб увійти знову, потрібен пароль.', 'Вийти', () => signInScreen()), 'row link'),
+        'Сповіщення сюди більше не надходитимуть. Щоб увійти знову, потрібен пароль.', 'Вийти', () => run(device?.signOut, signedOut)), 'row link'),
       button('Вийти на всіх телефонах', () => confirmSheet('Вийти на всіх телефонах?',
-        'На кожному телефоні доведеться знову ввести пароль і увімкнути сповіщення.', 'Вийти всюди', () => signInScreen()), 'row link danger')));
+        'На кожному телефоні доведеться знову ввести пароль і увімкнути сповіщення.', 'Вийти всюди', () => run(device?.signOutEverywhere, signedOut)), 'row link danger')));
+}
+
+function signedOut() {
+  if (!PREVIEW) localStorage.removeItem(SAVED_KEY);
+  signInScreen();
 }
 
 function confirmSheet(title, text, action, onConfirm) {
@@ -479,10 +519,14 @@ function start() {
   if (PREVIEW) return (previewScreens[PREVIEW.state] ?? scheduleScreen)();
   // Safari and the Home Screen app don't share sign-in, so signing in before installing is wasted.
   if (isIPhone && !isInstalled) return installScreen();
-  scheduleScreen();
+  const refresh = () => root.querySelector('.days, .day, .step.center') && scheduleScreen();
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && root.querySelector('.days, .day')) scheduleScreen();
+    if (!document.hidden) refresh();
   });
+  device.start({ refresh, openBooking, onSubscription: on => (notificationsOn = on) });
+  const target = device.targetOf(location.href);
+  if (target) openBooking(...target);
+  else scheduleScreen();
 }
 
 start();

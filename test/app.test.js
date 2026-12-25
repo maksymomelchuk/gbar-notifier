@@ -1,0 +1,380 @@
+// The real gbar-app process against a fake push service. data/schedule.json is written by the
+// notifier's own code.
+const assert = require('node:assert/strict');
+const { describe, it } = require('node:test');
+const fs = require('fs');
+const vm = require('vm');
+const { createBox, createPhone, until, sleep } = require('./support/box');
+
+const NOW = '2026-12-25T10:00:00Z';
+const booking = (id, rawDate, time = '10:00 - 11:30') => ({ id: String(id), date: rawDate, rawDate, time, client: `Клієнтка ${id}` });
+const nothing = { newBookings: [], cancelledBookings: [], changedBookings: [] };
+
+function check(name, run, now = NOW) {
+  it(name, async () => {
+    const box = await createBox({ now });
+    const { ScheduleWriter } = box.require('schedule-file.js');
+    const writer = new ScheduleWriter(box.data('schedule.json'));
+    const days = Object.fromEntries(Array.from({ length: 8 }, (_, i) =>
+      [box.require('app/dates.js').addDays('2026-12-25', i), []]));
+    days['2026-12-25'] = [booking(1, '2026-12-25')];
+    days['2026-12-26'] = [booking(2, '2026-12-26', '12:00 - 13:00'), booking(3, '2026-12-26')];
+    box.days = days;
+    box.write = (diff = {}, at = now) => writer.record(days, { ...nothing, ...diff }, new Date(at));
+    box.write();
+    try {
+      await run(box);
+    } finally {
+      await box.close();
+    }
+  });
+}
+
+async function signedInPhone(box, app, name = 'iPhone', address) {
+  const phone = createPhone(app, address);
+  assert.equal((await phone.signIn(box.addPhone(name))).status, 200);
+  return phone;
+}
+
+async function subscribedPhone(box, app, name) {
+  const phone = await signedInPhone(box, app, name);
+  assert.equal((await phone.post('/api/push', { subscription: box.push.subscribe() })).status, 200);
+  return phone;
+}
+
+const pushes = (box, count) => until(() => box.push.received.length >= count && box.push.received, `${count} push(es)`);
+
+describe('app', { concurrency: 8 }, () => {
+  check('sign-in: password per phone, cookie, sign-out here and everywhere', async box => {
+    const app = await box.startApp();
+    const stranger = createPhone(app);
+    for (const path of ['/api/schedule', '/api/push', '/api/widget-script', '/api/widget']) {
+      assert.equal((await stranger.get(path)).status, 401, path);
+    }
+    for (const path of ['/api/push', '/api/push/test', '/api/widget-key', '/api/sign-out']) {
+      assert.equal((await stranger.post(path, {})).status, 401, path);
+    }
+
+    const password = box.addPhone('Перший');
+    const first = createPhone(app);
+    const { set } = await first.signIn(` ${password.toUpperCase()} `);
+    assert.match(set, /^__Host-session=\S{40,}; Max-Age=31536000; Path=\/; Secure; HttpOnly; SameSite=Lax$/);
+    const second = await signedInPhone(box, app, 'Другий');
+    const third = await signedInPhone(box, app, 'Третій');
+    assert.equal((await first.get('/api/schedule')).json.days.length, 8);
+
+    await second.post('/api/sign-out');
+    assert.equal((await second.get('/api/schedule')).status, 401);
+    assert.equal((await first.get('/api/schedule')).status, 200);
+
+    box.phones('remove', 'Третій');
+    assert.equal((await third.get('/api/schedule')).status, 401);
+
+    await first.post('/api/sign-out', { everywhere: true });
+    assert.equal((await first.get('/api/schedule')).status, 401);
+    assert.equal((await first.signIn(password)).status, 200);
+
+    const saved = fs.readFileSync(box.data('phones.json'), 'utf-8') + fs.readFileSync(box.data('app.json'), 'utf-8');
+    assert.ok(!saved.includes(password) && !saved.includes(password.replaceAll('-', '')));
+    assert.equal(fs.statSync(box.data('app.json')).mode & 0o077, 0);
+  });
+
+  check('a session survives a restart and ends after a year without use', async box => {
+    let app = await box.startApp();
+    const phone = await signedInPhone(box, app);
+    await app.stop();
+    app = await box.startApp({ APP_PORT: new URL(app.url).port });
+    assert.equal((await phone.get('/api/schedule')).status, 200);
+    box.setClock('2027-06-25T10:00:00Z');
+    await sleep(200);
+    assert.match((await phone.get('/api/push')).set, /Max-Age=31536000/);
+    box.setClock('2028-06-26T10:00:00Z');
+    await sleep(200);
+    assert.equal((await phone.get('/api/push')).status, 401);
+  });
+
+  check('wrong guesses are limited per address and overall', async box => {
+    const app = await box.startApp();
+    const password = box.addPhone('iPhone');
+    const signedIn = createPhone(app, '10.9.9.9');
+    await signedIn.signIn(password);
+
+    const guesser = createPhone(app, '10.0.0.2');
+    for (let i = 0; i < 5; i++) assert.equal((await guesser.signIn(`guess-${i}`)).status, 401);
+    const locked = await guesser.signIn(password);
+    assert.deepEqual([locked.status, locked.json], [429, { retryMinutes: 15 }]);
+    assert.equal((await createPhone(app, '10.0.0.3').signIn(password)).status, 200);
+
+    for (let i = 0; i < 45; i++) await createPhone(app, `10.1.0.${i}`).signIn('guess');
+    assert.equal((await createPhone(app, '10.0.0.4').signIn(password)).status, 429);
+    assert.equal((await signedIn.get('/api/schedule')).status, 200);
+
+    box.setClock('2026-12-25T10:16:00Z');
+    await sleep(200);
+    assert.equal((await guesser.signIn(password)).status, 200);
+  });
+
+  check('bad requests are refused', async box => {
+    const app = await box.startApp();
+    const phone = await signedInPhone(box, app);
+    assert.equal((await phone.post('/api/sign-out', {}, { origin: 'https://evil.example' })).status, 403);
+    assert.equal((await phone.post('/api/sign-out', {}, { origin: 'null' })).status, 403);
+    assert.equal((await phone.post('/api/push', { subscription: { endpoint: 'http://127.0.0.1/', keys: {} } })).status, 400);
+    assert.equal((await phone.post('/api/push', {})).status, 400);
+    assert.equal((await phone.signIn('x'.repeat(20_000))).status, 400);
+    assert.equal((await phone.signIn({ a: 1 })).status, 401);
+    const raw = await fetch(`${app.url}/api/sign-in`, { method: 'POST', body: '{broken' });
+    assert.equal(raw.status, 400);
+    for (const path of ['/data/app.json', '/%2e%2e/data/app.json', '/preview/preview.js', '/api/nothing']) {
+      assert.equal((await phone.get(path)).status, 404, path);
+    }
+    assert.equal((await phone.get('/api/schedule')).status, 200);
+  });
+
+  check('several changes become one notification that opens the right day', async box => {
+    const app = await box.startApp();
+    await subscribedPhone(box, app);
+    const added = booking(9, '2026-12-28', '16:00 - 17:00');
+    box.days['2026-12-28'] = [added];
+    box.write({ newBookings: [added] });
+    const [one] = await pushes(box, 1);
+    assert.deepEqual([one.title, one.body, one.url],
+      ['Новий запис', 'Клієнтка 9: понеділок, 28 грудня, 16:00', '/#day=2026-12-28&booking=9']);
+
+    const cancelled = box.days['2026-12-25'].pop();
+    box.days['2026-12-26'][0] = booking(2, '2026-12-26', '12:30 - 13:30');
+    box.write({
+      cancelledBookings: [cancelled],
+      changedBookings: [{ before: booking(2, '2026-12-26', '12:00 - 13:00'), after: box.days['2026-12-26'][0] }],
+    });
+    const [, two] = await pushes(box, 2);
+    assert.equal(two.title, 'Зміни в розкладі: 2');
+    assert.equal(two.body, 'Запис скасовано. Клієнтка 1: сьогодні, 10:00\nЗапис змінено. Клієнтка 2: завтра, 12:00 → 12:30');
+    assert.equal(two.url, '/#day=2026-12-25&booking=1');
+    await sleep(4000);
+    assert.equal(box.push.received.length, 2);
+  });
+
+  check('changes found while the app was down are sent once it is back, old ones are not repeated', async box => {
+    let app = await box.startApp();
+    await subscribedPhone(box, app);
+    await app.stop();
+    box.write({ newBookings: [booking(2, '2026-12-26')] });
+    app = await box.startApp();
+    await pushes(box, 1);
+    await app.stop();
+    await box.startApp();
+    await sleep(4000);
+    assert.equal(box.push.received.length, 1);
+  });
+
+  check('the 20:00 summary: once, up to date, also with no bookings', async box => {
+    let app = await box.startApp();
+    await subscribedPhone(box, app);
+    box.setClock('2026-12-25T18:00:00Z');
+    await sleep(3500);
+    assert.equal(box.push.received.length, 0, 'waits for the 20:00 poll');
+    box.days['2026-12-26'].push(booking(4, '2026-12-26', '09:00 - 10:00'));
+    box.write({}, '2026-12-25T18:00:06Z');
+    const [summary] = await pushes(box, 1);
+    assert.deepEqual([summary.title, summary.body], ['Завтра 3 записи, перший о 09:00', 'Субота, 26 грудня']);
+    await app.stop();
+    app = await box.startApp();
+    await sleep(3500);
+    assert.equal(box.push.received.length, 1);
+
+    box.write({}, '2026-12-26T18:00:05Z');
+    box.setClock('2026-12-26T18:00:10Z');
+    assert.equal((await pushes(box, 2))[1].title, 'Завтра записів немає');
+
+    // GBar silent since the day before.
+    box.setClock('2026-12-27T18:03:00Z');
+    const third = (await pushes(box, 3))[2];
+    assert.match(third.body, /^GBar не відповідає. Дані станом на 26 грудня, 20:00$/);
+  });
+
+  check('the 20:00 summary follows summer time', async box => {
+    box.days['2027-07-01'] = [booking(1, '2027-07-01')];
+    box.write({}, '2027-06-30T17:00:05Z');
+    const app = await box.startApp();
+    await subscribedPhone(box, app);
+    const [summary] = await pushes(box, 1);
+    assert.equal(summary.title, 'Завтра 1 запис, о 10:00');
+  }, '2027-06-30T17:00:10Z');
+
+  check('an expired subscription is removed with one alert, and repaired by the next opening', async box => {
+    const app = await box.startApp();
+    const phone = await subscribedPhone(box, app, 'Її <iPhone>');
+    const dead = box.readData('app.json').sessions[0].subscription;
+    box.push.status = 410;
+    box.write({ newBookings: [booking(2, '2026-12-26')] });
+    await until(() => box.telegram.to('maksym').length, 'the alert');
+    assert.match(box.telegram.to('maksym')[0], /«Її &lt;iPhone&gt;» більше не отримує/);
+    assert.equal(box.readData('app.json').sessions[0].subscription, undefined);
+    assert.equal((await phone.post('/api/push/test')).status, 502);
+
+    box.push.status = 201;
+    assert.deepEqual((await phone.post('/api/push', { subscription: dead })).json, { expired: true });
+    assert.deepEqual((await phone.post('/api/push', { subscription: box.push.subscribe() })).json, { expired: false });
+    assert.equal((await phone.post('/api/push/test')).status, 200);
+    assert.equal(box.push.received[0].title, 'Сповіщення працюють');
+    assert.deepEqual(box.telegram.to('hers'), []);
+    assert.equal(box.telegram.to('maksym').length, 1);
+  });
+
+  check('a push service in trouble is tried again', async box => {
+    const app = await box.startApp();
+    await subscribedPhone(box, app);
+    box.push.status = 503;
+    box.write({ newBookings: [booking(2, '2026-12-26')] });
+    await until(() => box.push.attempts, 'the first attempt');
+    box.push.status = 201;
+    await pushes(box, 1);
+    assert.equal(box.push.attempts, 2);
+  });
+
+  check('when no phone is subscribed Maksym hears about it once', async box => {
+    const app = await box.startApp();
+    for (const id of [2, 3]) {
+      box.write({ newBookings: [booking(id, '2026-12-26')] });
+      await until(() => app.log.split('Notification:').length === id, `message ${id}`);
+    }
+    await until(() => box.telegram.to('maksym').length, 'the alert');
+    await sleep(300);
+    assert.equal(box.telegram.to('maksym').length, 1);
+    assert.deepEqual(box.telegram.to('hers'), []);
+  });
+
+  check('two phones both get it, a signed-out one does not', async box => {
+    const app = await box.startApp();
+    await subscribedPhone(box, app, 'Перший');
+    const second = await subscribedPhone(box, app, 'Другий');
+    box.write({ newBookings: [booking(2, '2026-12-26')] });
+    await pushes(box, 2);
+    await second.post('/api/sign-out');
+    box.write({ newBookings: [booking(3, '2026-12-26')] });
+    await pushes(box, 3);
+    await sleep(500);
+    assert.equal(box.push.received.length, 3);
+  });
+
+  check('the schedule marks changes for a day and hides days that were never read', async box => {
+    const app = await box.startApp();
+    const phone = await signedInPhone(box, app);
+    const gone = box.days['2026-12-25'].pop();
+    box.days['2026-12-26'][0] = booking(2, '2026-12-26', '15:00 - 16:00');
+    box.write({
+      cancelledBookings: [gone],
+      changedBookings: [{ before: booking(2, '2026-12-25', '12:00 - 13:00'), after: box.days['2026-12-26'][0] }],
+    });
+    const { days } = (await phone.get('/api/schedule')).json;
+    assert.deepEqual(days[0].bookings, [{ id: '1', start: '10:00', end: '11:30', client: 'Клієнтка 1', change: { kind: 'cancelled' } }]);
+    assert.deepEqual(days[1].bookings.map(b => [b.id, b.change]), [
+      ['3', undefined],
+      ['2', { kind: 'changed', was: { date: '2026-12-25', start: '12:00' } }],
+    ]);
+    box.setClock('2026-12-25T22:30:00Z');
+    await sleep(200);
+    const afterMidnight = (await phone.get('/api/schedule')).json;
+    assert.deepEqual([afterMidnight.days[0].date, afterMidnight.days.length], ['2026-12-26', 7]);
+  });
+
+  check('unreadable or unwritable files do not take the app down', async box => {
+    let app = await box.startApp();
+    const phone = await subscribedPhone(box, app);
+    fs.chmodSync(box.data(''), 0o500);
+    try {
+      assert.equal((await phone.post('/api/widget-key')).status, 200);
+      assert.equal((await phone.get('/api/schedule')).status, 200);
+    } finally {
+      fs.chmodSync(box.data(''), 0o700);
+    }
+    fs.writeFileSync(box.data('schedule.json'), '{"days":');
+    assert.equal((await phone.get('/api/schedule')).json.days.length, 8);
+    await app.stop();
+    fs.writeFileSync(box.data('app.json'), 'garbage');
+    app = await box.startApp();
+    const again = await signedInPhone(box, app, 'iPhone');
+    assert.equal((await again.get('/api/schedule')).status, 503);
+    assert.ok(fs.existsSync(box.data('app.json.broken')));
+  });
+
+  check('widget: own key, today only, replaceable, last data without a connection', async box => {
+    const app = await box.startApp({ APP_URL: 'https://app.example/' });
+    const phone = await signedInPhone(box, app);
+    const script = (await phone.get('/api/widget-script')).text;
+    const key = script.match(/KEY = '(.+)'/)[1];
+    const data = await phone.get('/api/widget', { authorization: `Bearer ${key}`, cookie: '' });
+    assert.deepEqual(data.json, {
+      updatedAt: '2026-12-25T10:00:00.000Z', date: '2026-12-25',
+      bookings: [{ start: '10:00', end: '11:30', client: 'Клієнтка 1' }],
+    });
+
+    const files = {};
+    const show = (family, now, answer) => runWidget(script, { family, now, files, answer });
+    const online = { status: 200, text: JSON.stringify({ ...data.json, bookings: [
+      ...data.json.bookings, { start: '14:00', client: 'Б' }, { start: '15:00', client: 'В' },
+    ] }) };
+    assert.deepEqual(await show('small', '2026-12-25T10:05:00Z', online), ['Сьогодні', '12:00', 'Далі', '14:00', 'Б', 'потім ще 1']);
+    assert.deepEqual(await show('medium', '2026-12-25T09:05:00Z', undefined), ['Сьогодні', '12:00', '10:00', 'Клієнтка 1', '14:00', 'Б', '15:00', 'В']);
+    assert.deepEqual(await show('medium', '2026-12-26T09:05:00Z', undefined), ['Сьогодні', '25 12:00', 'Немає свіжих даних']);
+
+    await phone.post('/api/widget-key');
+    assert.equal((await phone.get('/api/widget', { authorization: `Bearer ${key}` })).status, 401);
+    assert.match((await show('small', '2026-12-25T10:05:00Z', { status: 401, text: '{}' })).at(-1), /Ключ замінено/);
+    const newKey = (await phone.get('/api/widget-script')).text.match(/KEY = '(.+)'/)[1];
+    assert.equal((await phone.get('/api/widget', { authorization: `Bearer ${newKey}` })).status, 200);
+  });
+
+  check('the service worker lists every file, and its version follows them', async box => {
+    let app = await box.startApp();
+    const build = async () => JSON.parse((await (await fetch(`${app.url}/sw.js`)).text()).match(/BUILD = (.+);/)[1]);
+    const before = await build();
+    for (const file of ['/', '/app.js', '/app.css', '/device.js']) assert.ok(before.files.includes(file), file);
+    for (const file of before.files) assert.equal((await fetch(app.url + file)).status, 200, file);
+    await app.stop();
+    fs.appendFileSync(`${box.dir}/public/app.css`, '/* new */');
+    app = await box.startApp();
+    assert.notEqual((await build()).version, before.version);
+  });
+});
+
+/** Enough of Scriptable to run the widget and collect its texts. */
+async function runWidget(script, { family, now, files, answer }) {
+  const texts = [];
+  const stack = () => ({
+    addText: text => (texts.push(text), {}), addSpacer() {}, addStack: stack, centerAlignContent() {}, setPadding() {},
+  });
+  class FixedDate extends Date {
+    constructor(...args) {
+      super(...(args.length ? args : [now]));
+    }
+  }
+  const font = () => ({});
+  await vm.runInNewContext(`(async () => {${script}\n})()`, {
+    Date: FixedDate,
+    config: { widgetFamily: family, runsInWidget: true },
+    Script: { setWidget() {}, complete() {} },
+    Color: Object.assign(class {}, { dynamic: () => ({}) }),
+    Font: { boldSystemFont: font, systemFont: font, semiboldSystemFont: font },
+    ListWidget: function () { return stack(); },
+    FileManager: { local: () => ({
+      documentsDirectory: () => '', joinPath: (a, b) => b, fileExists: f => f in files,
+      readString: f => files[f], writeString: (f, text) => (files[f] = text),
+    }) },
+    Request: class {
+      async loadString() {
+        if (!answer) throw new Error('offline');
+        this.response = { statusCode: answer.status };
+        return answer.text;
+      }
+    },
+    DateFormatter: class {
+      string(date) {
+        const text = date.toLocaleString('sv', { timeZone: 'Europe/Kyiv' });
+        return { 'yyyy-MM-dd': text.slice(0, 10), 'HH:mm': text.slice(11, 16) }[this.dateFormat] ?? `${text.slice(8, 10)} ${text.slice(11, 16)}`;
+      }
+    },
+  });
+  return texts;
+}

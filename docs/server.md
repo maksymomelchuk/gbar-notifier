@@ -1,0 +1,126 @@
+# Setting up the schedule app on the server
+
+The app (`gbar-app`) runs next to the notifier (`gbar-notifier`) in `/root/gbar-notifier`. It never logs in to GBar. It listens on `127.0.0.1:8790` only; the Cloudflare Tunnel is the only way in.
+
+## 1. Merge
+
+`deploy.sh` pulls `main` and restarts the notifier once. That is one GBar login. From then on the session is kept in `data/session.json`, so a restart needs no login while the session is valid.
+
+Wait until `deploy.log` ends with `deployed <commit>`, then check:
+
+```bash
+cd /root/gbar-notifier
+tail -5 deploy.log
+pm2 logs gbar-notifier --lines 40 --nostream
+ls -l data                    # schedule.json has appeared
+```
+
+Maksym's test chat gets one message, "Перевірка сторінки GBar", with the column titles and one masked row. It is sent once per server. It shows whether GBar has a service column.
+
+## 2. Start the app
+
+The first start is by hand. Later deploys restart it by themselves, and restart the notifier only if its own files changed.
+
+```bash
+cd /root/gbar-notifier
+pm2 start ecosystem.config.js --only gbar-app
+pm2 save
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8790/              # 200
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8790/api/schedule  # 401
+```
+
+## 3. Cloudflare Tunnel
+
+`seacode.dev` must already be in the Cloudflare account. Install `cloudflared` from Cloudflare's own package source:
+
+```bash
+mkdir -p --mode=0755 /usr/share/keyrings
+curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg -o /usr/share/keyrings/cloudflare-main.gpg
+echo 'deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main' \
+  > /etc/apt/sources.list.d/cloudflared.list
+apt-get update && apt-get install -y cloudflared
+```
+
+Log in. The command prints a link: Maksym opens it on his phone, chooses `seacode.dev` and taps Authorize.
+
+```bash
+cloudflared tunnel login
+cloudflared tunnel create schedule        # prints the tunnel ID
+cloudflared tunnel route dns schedule schedule.seacode.dev
+```
+
+Write `/etc/cloudflared/config.yml`, with the tunnel ID in both places:
+
+```yaml
+tunnel: TUNNEL_ID
+credentials-file: /etc/cloudflared/TUNNEL_ID.json
+ingress:
+  - hostname: schedule.seacode.dev
+    service: http://127.0.0.1:8790
+  - service: http_status:404
+```
+
+```bash
+mkdir -p /etc/cloudflared
+cp /root/.cloudflared/TUNNEL_ID.json /etc/cloudflared/
+chmod 600 /etc/cloudflared/TUNNEL_ID.json
+cloudflared --config /etc/cloudflared/config.yml tunnel ingress validate
+cloudflared --config /etc/cloudflared/config.yml service install
+systemctl status cloudflared --no-pager
+curl -s -o /dev/null -w '%{http_code}\n' https://schedule.seacode.dev/             # 200
+curl -s -o /dev/null -w '%{http_code}\n' https://schedule.seacode.dev/api/schedule # 401
+```
+
+`/root/.cloudflared/cert.pem` can manage the whole domain. The running tunnel doesn't need it, so remove it: `rm /root/.cloudflared/cert.pem`. Undoing the DNS record later is then done in the Cloudflare dashboard.
+
+In the dashboard, leave Rocket Loader and other features that rewrite pages off for this hostname: they would break the app.
+
+## 4. A password for each phone
+
+```bash
+pnpm phone add "iPhone"       # prints the password once
+pnpm phone list
+pnpm phone remove "iPhone"    # signs that phone out and ends its password
+```
+
+Adding the same name again replaces the password.
+
+## 5. On the iPhone (iOS 16.4 or newer)
+
+1. Open `https://schedule.seacode.dev` in Safari and follow the guide on the screen.
+2. Open "Розклад" from the Home Screen icon, paste the password, turn on notifications.
+3. Settings, "Перевірити": a test notification must arrive.
+4. Widget, optional: install Scriptable, then Settings, "Копіювати", paste into a new script, add a Scriptable widget and choose the script.
+
+## 6. After about a week: stop her Telegram messages
+
+Add `TELEGRAM_BOOKINGS=off` to `.env`, then `pm2 restart gbar-notifier`. Alerts still go to `TEST_TELEGRAM_CHAT_ID`. To turn the messages back on, remove the line and restart.
+
+## Settings in `.env`
+
+| Variable | Default | Meaning |
+|---|---|---|
+| TELEGRAM_BOOKINGS | on | `off` stops booking messages and the summary in the main chat |
+| APP_PORT | 8790 | Port of the app on 127.0.0.1 |
+| APP_URL | https://schedule.seacode.dev | Public address, used by the widget and the push service |
+
+## Files in `data/` (never in git)
+
+`schedule.json` is what the app shows. `app.json` holds sessions, push subscriptions and keys. `phones.json` holds password hashes. `session.json` is the GBar session. `bookings.json` and `watched-dates.json` are the notifier's memory.
+
+If `app.json` is lost, every phone has to sign in and turn on notifications again, and the widget script has to be copied again.
+
+## Undo
+
+Only the app, the notifier keeps working:
+
+```bash
+pm2 delete gbar-app && pm2 save
+systemctl disable --now cloudflared
+cloudflared service uninstall
+rm data/app.json data/phones.json
+```
+
+Then delete the tunnel `schedule` and the DNS record `schedule` in the Cloudflare dashboard.
+
+Everything: also revert the merge on `main`. `deploy.sh` then brings back the old notifier with one restart and one GBar login. It reads the same `data/bookings.json`, so nothing is announced twice.

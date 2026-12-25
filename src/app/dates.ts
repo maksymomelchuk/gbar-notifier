@@ -17,6 +17,18 @@ export function kyivDate(at: Date = new Date()): string {
   return dateFormat.format(at);
 }
 
+const timeFormat = new Intl.DateTimeFormat('en-GB', {
+  timeZone: TIME_ZONE,
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+/** Clock time in Kyiv, "20:00". */
+export function kyivTime(at: Date = new Date()): string {
+  return timeFormat.format(at);
+}
+
 export function addDays(date: string, days: number): string {
   const d = new Date(`${date}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
