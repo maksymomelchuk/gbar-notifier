@@ -35,16 +35,22 @@ function show(...children) {
 
 // ---------- data ----------
 
-async function loadSchedule() {
+/** Throws without an answer. */
+async function ask(path) {
   const query = PREVIEW ? `?${new URLSearchParams({ state: PREVIEW.state, at: PREVIEW.at })}` : '';
+  const res = await fetch(path + query, { signal: AbortSignal.timeout(8000) });
+  if (res.status === 401) {
+    localStorage.removeItem(SAVED_KEY);
+    return { signedOut: true };
+  }
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return { data: await res.json() };
+}
+
+async function loadSchedule() {
   try {
-    const res = await fetch(`/api/schedule${query}`, { signal: AbortSignal.timeout(8000) });
-    if (res.status === 401) {
-      localStorage.removeItem(SAVED_KEY);
-      return { signedOut: true };
-    }
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const schedule = await res.json();
+    const { data: schedule, signedOut } = await ask('/api/schedule');
+    if (signedOut) return { signedOut };
     if (PREVIEW?.state === 'offline') return { schedule, status: 'offline' };
     if (PREVIEW?.state === 'offline-empty') return {};
     if (!PREVIEW) localStorage.setItem(SAVED_KEY, JSON.stringify(schedule));
@@ -123,17 +129,11 @@ function earningsScreen(event) {
 /** Never saved on the phone. Undefined without an answer, and after a sign-out, which opens the sign-in screen. */
 async function loadEarnings() {
   const mine = turn;
-  const query = PREVIEW ? `?${new URLSearchParams({ state: PREVIEW.state, at: PREVIEW.at })}` : '';
   try {
     if (PREVIEW?.state === 'earn-offline') throw new Error('offline');
-    const res = await fetch(`/api/earnings${query}`, { signal: AbortSignal.timeout(8000) });
-    if (res.status === 401) {
-      localStorage.removeItem(SAVED_KEY);
-      if (turn === mine) signInScreen();
-      return;
-    }
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.json();
+    const { data, signedOut } = await ask('/api/earnings');
+    if (signedOut && turn === mine) signInScreen();
+    return data;
   } catch {
     return undefined;
   }

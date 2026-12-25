@@ -320,7 +320,7 @@ function regularCheck(): Promise<void> {
     if (!currentBookings) return;
     // In turns of their own, so that the 20:00 summary doesn't wait for them.
     void inTurn(() => updateServices(currentBookings));
-    if (earnings.isDue()) void inTurn(() => earnings.update());
+    void inTurn(() => earnings.update());
   });
 }
 

@@ -1,5 +1,5 @@
 import * as cheerio from 'cheerio';
-import { addDays, kyivDate, kyivInstant, kyivTime } from './app/dates';
+import { kyivDate, kyivInstant, kyivTime, previousMonthStart } from './app/dates';
 import { Earnings, EarningsRow } from './app/types';
 import { EARNINGS_FILE, errorText, readJson, tryWriteJson } from './files';
 import { cellTexts, cleanText } from './scraper';
@@ -46,7 +46,7 @@ export class EarningsReader {
     }
   }
 
-  isDue(now: Date = new Date()): boolean {
+  private isDue(now: Date): boolean {
     const today = kyivDate(now);
     const isEvening = kyivTime(now) >= READ_AT;
     const period = `${today} ${isEvening}`;
@@ -60,13 +60,13 @@ export class EarningsReader {
     return isEvening && Date.parse(this.saved.readAt) < kyivInstant(today, READ_AT).getTime();
   }
 
-  /** Never throws. */
+  /** Reads only when it is time to. Never throws. */
   async update(now: Date = new Date()): Promise<void> {
     if (!this.isDue(now)) return;
     this.attempts++;
     this.triedAt = now.getTime();
     const to = kyivDate(now);
-    const from = `${addDays(`${to.slice(0, 7)}-01`, -1).slice(0, 7)}-01`;
+    const from = previousMonthStart(to);
     try {
       const rows = parseSalary(await this.fetchSalary(from, to));
       if (!rows.length && this.saved?.rows.some(row => row.date >= from)) {

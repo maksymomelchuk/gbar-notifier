@@ -4,11 +4,7 @@
 .earn-open { margin-right: 0; }
 .earn-open .hryvnia { display: grid; place-items: center; width: 26px; height: 26px; border: 2px solid; border-radius: 50%; font-size: 13px; }
 
-.earn {
-  --column: #8d86dc; --column-chosen: var(--blue);
-  position: fixed; inset: 0; max-width: 560px; margin: 0 auto; padding-top: env(safe-area-inset-top);
-  display: flex; flex-direction: column; overflow: hidden;
-}
+.earn { --column: #8d86dc; --column-chosen: var(--blue); --coin: min(74vw, 42dvh, 320px); }
 @media (prefers-color-scheme: dark) { .earn { --column: #6f83f3; --column-chosen: var(--pink); } }
 .earn .top { padding-left: 8px; }
 .earn .top .icon-button { margin: 0; }
@@ -21,7 +17,6 @@
 
 /* ---------- opening: the coin flies to the middle and grows until the page is made of it ---------- */
 
-.earn { --coin: min(74vw, 42dvh, 320px); }
 .opening { flex: 1; position: relative; }
 .coin {
   position: absolute; left: 50%; top: 42%; width: var(--coin); height: var(--coin); margin: calc(var(--coin) / -2);

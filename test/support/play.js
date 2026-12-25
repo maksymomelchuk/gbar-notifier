@@ -29,11 +29,8 @@ async function startPlay({ port } = {}) {
   box.gbar.days[today].at(-1).time = '17:30 - 19:00';
 
   /** The preview's made-up month, as rows of the fake GBar. */
-  const earn = state => {
-    box.gbar.salary = previewEarnings(state, now).rows.map(row => (row.service ? row : { ...row, product: 'Туш' }));
-    box.gbar.salary.push({ date: addDays(today, -3), payout: true, pay: 5000 });
-  };
-  earn('earn-evening');
+  box.gbar.salary = previewEarnings('earn-evening', now).rows.map(row => (row.service ? row : { ...row, product: 'Туш' }));
+  box.gbar.salary.push({ date: addDays(today, -3), payout: true, pay: 5000 });
 
   const notifier = await box.startNotifier({ POLL_INTERVAL_MINUTES: '1' });
   const env = port ? { APP_PORT: String(port) } : {};
@@ -60,10 +57,9 @@ async function startPlay({ port } = {}) {
       return poll();
     },
     /** The poll of 20:00, which also reads the earnings. */
-    async evening() {
+    evening() {
       now = kyivInstant(today, '20:00');
-      const log = await box.poll(notifier, now.toISOString(), /Earnings updated|Could not read the earnings/);
-      return log;
+      return box.poll(notifier, now.toISOString(), /Earnings updated|Could not read the earnings/);
     },
     idOf: name => id(name),
     now: () => now,

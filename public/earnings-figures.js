@@ -58,7 +58,9 @@ export function figures(earnings, now, month) {
   });
   const known = days.filter(d => d.date <= lastDay);
   const best = known.reduce((top, d) => (d.kind === 'worked' && d.pay >= (top?.pay ?? 0) ? d : top), undefined);
-  const inMonth = rows.filter(row => monthOf(row.date) === month);
+  const rowsOf = wanted => rows.filter(row => monthOf(row.date) === wanted);
+  const inMonth = rowsOf(month);
+  const otherMonth = isThisMonth ? monthBefore(month) : thisMonth;
 
   const byName = new Map();
   for (const { service: name = PRODUCTS, pay, quantity } of inMonth) {
@@ -76,14 +78,14 @@ export function figures(earnings, now, month) {
     span: spanLabel(month, known, isThisMonth),
     status: `Станом на ${dayWord(lastDay, today)}${lastDay === read.date ? `, ${read.time}` : ''}`,
     // What to say about today, while its amounts are still to come.
-    todayComes: lastDay === today ? undefined : time < READ_AT ? 'після 20:00' : 'скоро',
-    nextTry: time < READ_AT ? 'сьогодні о\u00a020:00' : 'завтра о\u00a020:00',
+    todayComes: lastDay === today ? undefined : time < READ_AT ? `після ${READ_AT}` : 'скоро',
+    nextTry: time < READ_AT ? `сьогодні о\u00a0${READ_AT}` : time < LATE_AFTER ? 'скоро' : `завтра о\u00a0${READ_AT}`,
     daysLate: Math.max(0, daysBetween(lastDay, time >= LATE_AFTER ? today : addDays(today, -1))),
     recent: { label: capital(dayWord(lastDay, today)), ...between(lastDay, lastDay) },
     week: { label: ['Цього тижня', 'Минулого тижня'][weeksAgo] ?? `Тиждень до ${dayAndMonth(lastDay)}`, ...between(monday, lastDay) },
     ahead: isThisMonth ? ahead(between, month, lastDay) : undefined,
-    otherMonth: isThisMonth ? monthBefore(month) : thisMonth,
-    otherTotal: sum(rows.filter(row => monthOf(row.date) === (isThisMonth ? monthBefore(month) : thisMonth))),
+    otherMonth,
+    otherTotal: sum(rowsOf(otherMonth)),
   };
 }
 

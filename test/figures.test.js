@@ -36,6 +36,13 @@ it('says what the numbers cover: by day, in the evening, and after a reading in 
   assert.deepEqual(at('2026-12-23T18:00:05Z', '2026-12-25T10:00:00Z'), ['Станом на 23 грудня, 20:00', '23 грудня', 'після 20:00', 1]);
 });
 
+it('names the next attempt, also while the evening still has some left', () => {
+  const next = now => plain(figures({ readAt: '2026-12-23T18:00:05Z', rows: [] }, new Date(now)).nextTry);
+  assert.equal(next('2026-12-25T10:00:00Z'), 'сьогодні о 20:00');
+  assert.equal(next('2026-12-25T18:20:00Z'), 'скоро');
+  assert.equal(next('2026-12-25T19:20:00Z'), 'завтра о 20:00');
+});
+
 it('on 1 January the previous month is December of the old year', () => {
   const earnings = { readAt: '2026-12-31T18:00:05Z', rows: [row('2026-11-30', 7), row('2026-12-28', 100), row('2026-12-31', 200)] };
   const now = new Date('2026-12-31T22:00:00Z');

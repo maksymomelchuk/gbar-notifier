@@ -93,7 +93,7 @@ svg {
 
 /* ---------- schedule: header, row of days, flow of days ---------- */
 
-.shell {
+.shell, .earn {
   position: fixed;
   inset: 0;
   max-width: 560px;

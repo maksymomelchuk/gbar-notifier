@@ -1,4 +1,4 @@
-import { addDays, kyivDate, kyivInstant, kyivTime } from './dates';
+import { addDays, kyivDate, kyivInstant, kyivTime, previousMonthStart } from './dates';
 import { Earnings, EarningsRow } from './types';
 
 // Invented services and amounts, only the kind of work is real. [name, pay, how often]
@@ -50,9 +50,8 @@ export function previewEarnings(state: string, realNow: Date): Earnings & { now:
 
   const lastDay = isEvening ? today : addDays(today, state === 'earn-late' ? -2 : -1);
   const month = today.slice(0, 7);
-  const start = `${addDays(`${month}-01`, -1).slice(0, 7)}-01`;
-  const rows: EarningsRow[] = [];
-  for (let date = start; date <= lastDay; date = addDays(date, 1)) {
+    const rows: EarningsRow[] = [];
+  for (let date = previousMonthStart(today); date <= lastDay; date = addDays(date, 1)) {
     const isThisMonth = date.startsWith(month);
     const extra = state === 'earn-best' && isThisMonth ? 3 : state === 'earn-slower' && !isThisMonth ? 1 : 0;
     if (date === today && state === 'earn-free') continue;

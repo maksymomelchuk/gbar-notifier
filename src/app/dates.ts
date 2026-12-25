@@ -35,6 +35,12 @@ export function addDays(date: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+/** "2027-01-15" -> "2026-12-01" */
+export function previousMonthStart(date: string): string {
+  const lastDayBefore = addDays(`${date.slice(0, 7)}-01`, -1);
+  return `${lastDayBefore.slice(0, 7)}-01`;
+}
+
 /** The instant at which clocks in Kyiv show this date and time. */
 export function kyivInstant(date: string, time: string): Date {
   const offset = offsetFormat
