@@ -5,6 +5,8 @@ import { showSchedule, openDay } from './schedule.js';
 const PREVIEW = window.PREVIEW;
 // Push, sign-out and the widget: everything the preview only pretends to do.
 const device = PREVIEW ? undefined : await import('./device.js');
+// Only a design so far: the real app has no earnings to show yet.
+const earnings = PREVIEW && await import('./earnings.js');
 
 const SAVED_KEY = 'schedule';
 const TODAY_AGAIN_AFTER_MIN = 10;
@@ -71,6 +73,7 @@ async function scheduleScreen() {
     // `now` is sent only by the preview, which may show a daytime hour at night.
     offset: schedule.now ? new Date(schedule.now) - Date.now() : 0,
     onSettings: settingsScreen,
+    entrance: earnings?.entrance(PREVIEW.earnings, earningsScreen),
   });
 
   const saved = !PREVIEW && !isSchedule() && savedSchedule();
@@ -109,6 +112,26 @@ function noDataScreen() {
       h('h1', {}, 'Немає звʼязку'),
       h('p', {}, 'Збереженого розкладу на цьому телефоні ще немає. Перевірте інтернет і спробуйте знову.'),
       h('button', { class: 'primary', onclick: scheduleScreen }, 'Спробувати знову')));
+}
+
+// ---------- earnings ----------
+
+function earningsScreen() {
+  turn++;
+  earnings.showEarnings(root, { look: PREVIEW.earnings, load: loadEarnings, onBack: scheduleScreen });
+}
+
+/** Never saved on the phone: without a connection there is nothing to show, and nothing to find. */
+async function loadEarnings() {
+  if (PREVIEW.state === 'earn-offline') return;
+  try {
+    const res = await fetch(`/api/earnings?${new URLSearchParams({ state: PREVIEW.state, at: PREVIEW.at })}`, { signal: AbortSignal.timeout(8000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const { now, ...rest } = await res.json();
+    return { earnings: rest, now: new Date(now) };
+  } catch {
+    return undefined;
+  }
 }
 
 // ---------- sign-in and first setup ----------
@@ -288,7 +311,7 @@ const previewScreens = {
 
 function start() {
   if (PREVIEW) {
-    (previewScreens[PREVIEW.state] ?? scheduleScreen)();
+    (PREVIEW.state.startsWith('earn') ? earningsScreen : previewScreens[PREVIEW.state] ?? scheduleScreen)();
     window.addEventListener('preview-reload', scheduleScreen);
     return;
   }

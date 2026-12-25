@@ -1,5 +1,6 @@
 /* «Афіша»: the app icon opened to full screen. Structure first, then the look. */
 @font-face { font-family: Unbounded; src: url(/fonts/unbounded-cyrillic.woff2) format('woff2'); font-weight: 200 900; font-display: block; unicode-range: U+0301, U+0400-045F, U+0490-0491, U+2116; }
+@font-face { font-family: Unbounded; src: url(/fonts/unbounded-hryvnia.woff2) format('woff2'); font-weight: 200 900; font-display: block; unicode-range: U+20B4; }
 @font-face { font-family: Unbounded; src: url(/fonts/unbounded-latin.woff2) format('woff2'); font-weight: 200 900; font-display: block; unicode-range: U+0000-00FF, U+02BB-02BC, U+2000-206F; }
 
 :root {

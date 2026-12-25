@@ -53,9 +53,10 @@ function buildView(schedule, status, now) {
 /**
  * Draws the schedule into `root` and keeps the clock running.
  * `status`: 'fresh' from the server, 'saved' while the server is being asked, 'slow' if that takes long, 'offline'.
+ * `entrance` holds the way to the earnings: `top` for the header or `foot` for the end of a day.
  * `offset` is the difference between the shown clock and the phone's one; only the preview has one.
  */
-export function showSchedule(root, { schedule, status, offset = 0, onSettings, onNoData }) {
+export function showSchedule(root, { schedule, status, offset = 0, onSettings, onNoData, entrance = {} }) {
   clearInterval(timer);
 
   const draw = () => {
@@ -63,7 +64,7 @@ export function showSchedule(root, { schedule, status, offset = 0, onSettings, o
     if (!view) return onNoData();
     const key = JSON.stringify([view.days, view.time, freshnessText(view)]);
     // Nothing new to see: leave the screen and its opening animation alone.
-    if (key !== shown.key || !shown.shell.isConnected) shown = { shell: render(root, view, onSettings), view, key };
+    if (key !== shown.key || !shown.shell.isConnected) shown = { shell: render(root, view, onSettings, entrance), view, key };
     followTarget();
     // Answered: a target left behind would pull the screen away much later.
     if (status === 'fresh' || status === 'offline') target = undefined;
@@ -78,7 +79,7 @@ export function showSchedule(root, { schedule, status, offset = 0, onSettings, o
   }, 5000);
 }
 
-function render(root, view, onSettings) {
+function render(root, view, onSettings, entrance) {
   const { days, today } = view;
   if (!days.some(day => day.date === selectedDate)) selectedDate = today;
 
@@ -98,12 +99,13 @@ function render(root, view, onSettings) {
   const strip = changesStrip(view);
   const picker = h('nav', { class: 'days', 'aria-label': 'Дні' }, h('i', { class: 'thumb' }), days.map(day => dayButton(day, view)));
   const flow = h('div', { class: 'flow' }, days.map(day =>
-    h('section', { class: 'page', 'data-date': day.date, 'aria-label': dayName(day.date, today) }, dayPage(day, view))));
+    h('section', { class: 'page', 'data-date': day.date, 'aria-label': dayName(day.date, today) }, dayPage(day, view, entrance.foot?.()))));
 
   const shell = h('div', { class: `shell${old ? ' redrawn' : ''}` },
     h('header', { class: 'top' },
       h('div', { class: 'grow' }, title, subtitle),
       back,
+      entrance.top?.(),
       h('button', { class: 'icon-button', 'aria-label': 'Налаштування', onclick: onSettings }, icon('gear'))),
     picker,
     freshness(view),

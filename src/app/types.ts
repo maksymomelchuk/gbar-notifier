@@ -28,3 +28,20 @@ export interface Schedule {
   /** Today and the next 7 days, in order. */
   days: ScheduleDay[];
 }
+
+/** One service from the "Зарплата" page. The client's name stays on the server: the screen has no use for it. */
+export interface EarningsRow {
+  /** Kyiv calendar date, "2026-01-31" */
+  date: string;
+  service: string;
+  quantity: number;
+  /** Her pay in hryvnias, not the price for the client. */
+  pay: number;
+}
+
+export interface Earnings {
+  /** When GBar was last read successfully (ISO instant); missing before the first reading. */
+  readAt?: string;
+  /** This month and the previous one, in any order. */
+  rows: EarningsRow[];
+}

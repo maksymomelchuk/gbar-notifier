@@ -1,0 +1,63 @@
+import { addDays, kyivDate, kyivInstant, kyivTime } from './dates';
+import { Earnings, EarningsRow } from './types';
+
+// Invented services and amounts, only the kind of work is real. [name, pay, how often]
+const SERVICES: [string, number, number][] = [
+  ['Вечірній ТОП', 780, 5],
+  ['Денний ТОП', 590, 5],
+  ['Ламінування вій', 460, 4],
+  ['Моделювання брів', 240, 9],
+  ['Фарбування брів або вій', 190, 8],
+  ['Довготривала укладка брів', 380, 3],
+  ['Нарощування вій, ефект 2D', 640, 2],
+  ['Зняття нарощених вій', 120, 1],
+];
+const LOTTERY = SERVICES.flatMap(([service, pay, often]) => Array.from({ length: often }, () => ({ service, pay })));
+
+/** The same number for the same words, so the made-up month doesn't change between openings. */
+function dice(seed: string, sides: number): number {
+  let hash = 2166136261;
+  for (const char of seed) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+  hash = Math.imul(hash ^ (hash >>> 15), 2246822507);
+  return ((hash ^ (hash >>> 13)) >>> 0) % sides;
+}
+
+const weekday = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay();
+
+function dayRows(date: string, extra: number): EarningsRow[] {
+  // Sundays and Wednesdays are free.
+  if (weekday(date) === 0 || weekday(date) === 3) return [];
+  const count = Math.max(1, 2 + dice(`${date} count`, 3) + (weekday(date) >= 5 ? 1 : 0) + extra);
+  return Array.from({ length: count }, (_, i) => {
+    const { service, pay } = LOTTERY[dice(`${date} service ${i}`, LOTTERY.length)];
+    return { date, service, quantity: 1, pay: pay + dice(`${date} pay ${i}`, 5) * 10 };
+  });
+}
+
+/** Made-up earnings for a state of the preview, with the moment they are looked at. */
+export function previewEarnings(state: string, realNow: Date): Earnings & { now: string } {
+  let today = kyivDate(realNow);
+  // A month needs some days to look like one.
+  if (Number(today.slice(8)) < 12) today = addDays(`${today.slice(0, 7)}-01`, -4);
+  const nextMonth = addDays(`${today.slice(0, 7)}-28`, 5).slice(0, 7);
+  if (state === 'earn-first') today = `${nextMonth}-03`;
+  if (state === 'earn-start') today = `${nextMonth}-01`;
+
+  const isEvening = state === 'earn-evening' || state === 'earn-free';
+  const now = kyivInstant(today, isEvening ? '20:40' : kyivTime(realNow));
+  if (state === 'earn-never') return { now: now.toISOString(), rows: [] };
+
+  const lastDay = isEvening ? today : addDays(today, state === 'earn-late' ? -2 : -1);
+  const month = today.slice(0, 7);
+  const start = `${addDays(`${month}-01`, -1).slice(0, 7)}-01`;
+  const rows: EarningsRow[] = [];
+  for (let date = start; date <= lastDay; date = addDays(date, 1)) {
+    const isThisMonth = date.startsWith(month);
+    const extra = state === 'earn-best' && isThisMonth ? 3 : state === 'earn-slower' && !isThisMonth ? 1 : 0;
+    if (date === today && state === 'earn-free') continue;
+    // The evening has to show a day with work, whatever weekday it is.
+    const like = date === today && !dayRows(date, extra).length ? addDays(date, -1) : date;
+    rows.push(...dayRows(like, extra).map(row => ({ ...row, date })));
+  }
+  return { now: now.toISOString(), readAt: kyivInstant(lastDay, '20:00').toISOString(), rows };
+}

@@ -1,7 +1,7 @@
 // One day: a pink disc rises on G.Bar blue, says who is next, and carries the bookings.
 import { h, icon, tag, headline, thenButton, timing, wasText, elapsed } from './kit.js';
 
-export function dayPage(day, view) {
+export function dayPage(day, view, foot) {
   const head = headline(day, view);
   return h('div', { class: 'dome' },
     h('div', { class: `hero${head.isLast ? ' is-last' : ''}` },
@@ -12,7 +12,8 @@ export function dayPage(day, view) {
       head.name && h('p', { class: 'name' }, head.name),
       head.sub && h('p', { class: 'sub' }, head.sub),
       thenButton(head, view)),
-    day.bookings.length > 0 && h('ul', { class: 'list' }, day.bookings.map((b, i) => row(b, i, day, view))));
+    day.bookings.length > 0 && h('ul', { class: 'list' }, day.bookings.map((b, i) => row(b, i, day, view))),
+    foot);
 }
 
 function row(booking, order, day, view) {

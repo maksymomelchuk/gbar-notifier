@@ -7,6 +7,7 @@ import os from 'os';
 import path from 'path';
 import { kyivDate, kyivInstant, kyivTime } from './dates';
 import { previewClock, previewSchedule } from './preview-data';
+import { previewEarnings } from './preview-earnings';
 import { widgetData } from './schedule';
 import { createAppServer, listFiles, send, sendFile, sendJson, Handler } from './server';
 import { Schedule } from './types';
@@ -36,6 +37,10 @@ const routes: Record<string, Handler> = {
   'GET /api/schedule': (_req, res, url) => {
     const { schedule, now } = madeUp(url);
     sendJson(res, 200, { ...schedule, now });
+  },
+  'GET /api/earnings': (_req, res, url) => {
+    const { now } = madeUp(url);
+    sendJson(res, 200, previewEarnings(url.searchParams.get('state') ?? '', now));
   },
   'GET /preview/widget-data': (_req, res, url) => {
     const { schedule, now, date } = madeUp(url);
