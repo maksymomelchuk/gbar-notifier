@@ -10,6 +10,7 @@ import { Pusher } from './push';
 import { widgetData } from './schedule';
 import { Handler, listFiles, PUBLIC_DIR, send, sendJson } from './server';
 import { AppState, sameSecret, Session, SESSION_MS } from './state';
+import { addTip, deleteTip, fixTip, readTips, restoreTip, TipsAnswer } from './tips';
 import { Earnings, Schedule, ScheduleAnswer } from './types';
 
 const COOKIE = '__Host-session';
@@ -96,7 +97,7 @@ export function createRoutes(
 
   const guard = (handler: Handler): Handler => async (req, res, url) => {
     const { origin, host } = req.headers;
-    if (req.method === 'POST' && origin && URL.parse(origin)?.host !== host) {
+    if (req.method !== 'GET' && origin && URL.parse(origin)?.host !== host) {
       return sendJson(res, 403, { error: 'wrong_origin' });
     }
     try {
@@ -113,6 +114,12 @@ export function createRoutes(
     if (!session) return sendJson(res, 401, { error: 'signed_out' });
     if (state.renew(session)) res.setHeader('Set-Cookie', sessionCookie(token, SESSION_MS));
     return handler(session, req, res, url);
+  });
+
+  /** Sums never go to the log, a notification or the widget: they are only in these answers. */
+  const changeTip = (change: (body: Record<string, unknown>) => TipsAnswer): Handler => signedIn(async (_session, req, res) => {
+    const { status, body } = change(await readBody(req));
+    sendJson(res, status, body);
   });
 
   return {
@@ -161,6 +168,15 @@ export function createRoutes(
       if (Object.hasOwn(months, month)) sendJson(res, 200, { rows: months[month] });
       else sendJson(res, 404, { error: 'no_such_month' });
     }),
+
+    'GET /api/tips': signedIn((_session, _req, res, url) => {
+      const { status, body } = readTips(url.searchParams.get('month'));
+      sendJson(res, status, body);
+    }),
+    'POST /api/tips': changeTip(addTip),
+    'POST /api/tips/fix': changeTip(fixTip),
+    'POST /api/tips/delete': changeTip(deleteTip),
+    'POST /api/tips/restore': changeTip(restoreTip),
 
     'GET /api/push': signedIn((_session, _req, res) => sendJson(res, 200, { publicKey: state.data.vapid.publicKey })),
 
