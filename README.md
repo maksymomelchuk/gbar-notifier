@@ -13,7 +13,8 @@ Telegram notifications when bookings are created, changed, or cancelled in the G
 5. Sends Telegram messages in Ukrainian with the changes
 6. Sends a daily summary at 20:00 Kyiv time
 7. Reads what she earned (services and products sold) soon after each finished visit and once after 20:00, and the months before once, for the app only; amounts never go to Telegram, the log or the widget
-8. Auto-refreshes session cookies when they expire
+8. Keeps the tips she adds by hand in the app; they are only on the server, never in GBar, and never part of GBar's sums
+9. Auto-refreshes session cookies when they expire
 
 ## Setup
 

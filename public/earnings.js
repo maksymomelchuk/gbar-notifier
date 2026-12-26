@@ -1,7 +1,8 @@
 // What she earned: opened from the ₴ button, whose coin grows into the page.
-import { h, icon, weekday, dayAndMonth, capital } from './kit.js';
-import { exactMoney, figures, fullMonth, isRecent, monthName, money, servicesLabel, times } from './earnings-figures.js';
+import { h, icon, kyiv, weekday, dayAndMonth, capital } from './kit.js';
+import { addDays, exactMoney, figures, fullMonth, isRecent, mondayOf, monthName, monthOf, money, servicesLabel, times, withoutFigures } from './earnings-figures.js';
 import { monthsBar, yearsWall } from './earnings-months.js';
+import { tipsOn } from './tips.js';
 
 const TOP_SOURCES = 5;
 /** As long as the coin needs to get from the button to the middle. */
@@ -22,9 +23,10 @@ export const refreshEarnings = () => refreshOpen?.();
 
 /**
  * `load` answers what GET /api/earnings gives, `loadMonth` the rows of an older month, both nothing if that
- * failed. The coin starts at the button `from`.
+ * failed. { isNone: true } instead: GBar has never given any sums. `tipsStore` comes from tips-store.js. The coin starts
+ * at the button `from`.
  */
-export async function showEarnings(root, { load, loadMonth, onBack, from }) {
+export async function showEarnings(root, { load, loadMonth, tipsStore, onBack, onSignedOut, from }) {
   const title = h('h1', {});
   const status = h('p', { role: 'status' });
   const body = h('div', { class: 'earn-body' });
@@ -32,7 +34,15 @@ export async function showEarnings(root, { load, loadMonth, onBack, from }) {
   const toNow = h('button', { class: 'to-today', onclick: () => show() }, 'Цей місяць');
   const screen = h('div', { class: 'earn' },
     h('header', { class: 'top' }, back, h('div', { class: 'grow' }, title, status), toNow), body);
+  /** Missing if the earnings could not be read; her tips are shown all the same. */
   let data;
+  /** GBar has never given any sums, which is no failure. */
+  let hasNoSums = false;
+  /** `now` is sent only by the preview. */
+  const clock = () => (data?.now ? new Date(data.now) : new Date());
+  const tips = tipsOn(screen, { store: tipsStore, clock, redraw: () => shownKey && draw(), onSignedOut });
+  /** Something could be read, so that there is a page to refresh. */
+  let isOpened = false;
   /** What is open: a month, this one if undefined, or the wall with all of them. */
   let month;
   let isWall = false;
@@ -63,12 +73,12 @@ export async function showEarnings(root, { load, loadMonth, onBack, from }) {
   function draw(move) {
     // The rows of a month come from one place: the answer, or `older` for a month that is not in it.
     const others = month && !isRecent(data, month) ? older.get(month) ?? [] : [];
-    // `now` is sent only by the preview.
-    const view = figures({ ...data, rows: [...data.rows, ...others] }, data.now ? new Date(data.now) : new Date(), month);
-    const key = JSON.stringify([view, isWall]);
+    const view = data ? figures({ ...data, rows: [...data.rows, ...others] }, clock(), month) : withoutFigures(clock());
+    const key = JSON.stringify([view, isWall, tips.keyOf(view.month)]);
     if (key === shownKey) return;
     shownKey = key;
     view.show = show;
+    view.tips = tips;
 
     if (isWall) {
       head('Усі місяці', view.isAllRead ? `З ${dayAndMonth(view.since)} ${view.since.slice(0, 4)}` : 'Решта зʼявиться згодом', 'Назад до цього місяця', () => show());
@@ -77,8 +87,8 @@ export async function showEarnings(root, { load, loadMonth, onBack, from }) {
 
     const top = !move ? body.querySelector('.scroll')?.scrollTop : isWall ? wallTop : 0;
     screen.dataset.move = move ?? '';
-    const scroll = h('div', { class: 'scroll' }, isWall ? yearsWall(view) : page(view, opened));
-    fill(...[!isWall && lateNotice(view), scroll, !isWall && monthsBar(view, () => openWall('wall'))].filter(Boolean));
+    const scroll = h('div', { class: 'scroll' }, isWall ? yearsWall(view) : data ? page(view, opened) : pageWithoutFigures(view, hasNoSums, () => open()));
+    fill(...[!isWall && lateNotice(view), !isWall && tips.notice(view), scroll, !isWall && monthsBar(view, () => openWall('wall'))].filter(Boolean));
     if (top) scroll.scrollTop = top;
   }
 
@@ -88,7 +98,8 @@ export async function showEarnings(root, { load, loadMonth, onBack, from }) {
     draw(move);
   }
 
-  const isAtHand = wanted => !wanted || older.has(wanted) || isRecent(data, wanted) || data.months?.find(m => m.month === wanted)?.isEmpty;
+  const hasSums = wanted => older.has(wanted) || isRecent(data, wanted) || data.months?.find(m => m.month === wanted)?.isEmpty;
+  const isAtHand = wanted => !wanted || (hasSums(wanted) && tips.hasRead(wanted));
 
   /** Opens a month, this one without a name. */
   async function show(wanted) {
@@ -99,14 +110,14 @@ export async function showEarnings(root, { load, loadMonth, onBack, from }) {
         headOfOlder(wanted);
         message(h('div', { class: 'opening' }, coin()));
       }, WAIT_MS);
-      const answer = await loadMonth(wanted);
+      const [answer] = await Promise.all([!hasSums(wanted) && loadMonth(wanted), tips.load(wanted)]);
       clearTimeout(wait);
       if (mine !== turn || !screen.isConnected) return;
-      if (!answer) {
+      if (answer) older.set(wanted, answer.rows);
+      else if (!hasSums(wanted)) {
         headOfOlder(wanted);
         return message(noAnswer(() => show(wanted)));
       }
-      older.set(wanted, answer.rows);
     }
     month = wanted;
     opened = {};
@@ -125,6 +136,11 @@ export async function showEarnings(root, { load, loadMonth, onBack, from }) {
     touchedUntil = 0;
   }
 
+  function take(answer) {
+    hasNoSums = Boolean(answer?.isNone);
+    data = hasNoSums ? undefined : answer;
+  }
+
   async function open(start) {
     const button = start?.getBoundingClientRect();
     const disc = coin();
@@ -138,24 +154,27 @@ export async function showEarnings(root, { load, loadMonth, onBack, from }) {
       disc.classList.add('flies');
     }
     const flight = button && !calm.matches && new Promise(resolve => setTimeout(resolve, FLIGHT_MS));
-    data = await load();
-    await flight;
+    const [answer] = await Promise.all([load(), tips.load(), flight]);
+    take(answer);
     if (!screen.isConnected) return;
-    if (data) draw('open');
+    isOpened = Boolean(data) || tips.hasRead(monthOf(kyiv(clock()).date));
+    if (isOpened) draw('open');
     else message(noAnswer(() => open()));
   }
 
   refreshOpen = async () => {
-    if (!screen.isConnected || !data) return;
-    const answer = await load();
+    if (!screen.isConnected || !isOpened) return;
+    const [answer] = await Promise.all([load(), tips.load(month)]);
+    if (!data) take(answer);
     // Answers may come in another order than they were asked for.
-    if (answer?.readAt >= data.readAt) {
+    else if (answer?.readAt >= data.readAt) {
       // The turn of a month makes the earlier of the two an older one, maybe while it is open.
       if (month && isRecent(data, month)) older.set(month, data.rows.filter(row => row.date.startsWith(month)));
       data = answer;
     }
-    // Not over a message, and not over a month that is being asked for. Under a finger the next refresh draws it.
-    if (screen.isConnected && shownKey && performance.now() >= touchedUntil) draw();
+    // Not over a message, and not over a month that is being asked for. Under a finger the next refresh draws it, and
+    // under the sheet for tips its closing does.
+    if (screen.isConnected && shownKey && !tips.isChoosing && performance.now() >= touchedUntil) draw();
   };
   await open(from);
 }
@@ -172,11 +191,21 @@ function lateNotice({ daysLate, wholeDay, nextTry }) {
     `Тут усе по ${dayAndMonth(wholeDay)} включно. Наступна спроба ${nextTry}.`);
 }
 
+function pageWithoutFigures(view, hasNoSums, retry) {
+  return h('div', { class: 'dome' },
+    h('div', { class: 'hero' },
+      h('p', { class: 'big' }, hasNoSums ? NO_PAY_YET : 'Заробіток не завантажився'),
+      h('p', { class: 'sub' }, hasNoSums ? 'Перші суми зʼявляться незабаром після закриття візиту в GBar' : 'Чайові можна додавати й зараз'),
+      !hasNoSums && h('button', { class: 'tip-again', onclick: retry }, 'Спробувати знову'),
+      view.tips.month(view)),
+    view.tips.days(view));
+}
+
 function page(view, opened) {
   return h('div', { class: 'dome' },
     hero(view),
     view.balance && balance(view.balance),
-    view.isThisMonth && recent(view),
+    view.isThisMonth ? recent(view) : view.tips.days(view),
     lastMonthButton(view),
     view.best && chart(view, opened),
     view.sources.length + view.deductions.length > 0 && sources(view, opened));
@@ -193,14 +222,16 @@ function hero(view) {
     const isNew = view.days[0].date > view.lastDay;
     return h('div', { class: 'hero' },
       h('p', { class: 'big' }, isNew ? `${capital(monthName(view.month))} щойно почався` : view.isThisMonth ? NO_PAY_YET : 'Без сум'),
-      h('p', { class: 'sub' }, isNew ? `Перші суми зʼявляться ${view.todayComes}` : `Цього місяця послуг ${view.isThisMonth ? 'ще ' : ''}не було`));
+      h('p', { class: 'sub' }, isNew ? `Перші суми зʼявляться ${view.todayComes}` : `Цього місяця послуг ${view.isThisMonth ? 'ще ' : ''}не було`),
+      view.tips.month(view));
   }
   return h('div', { class: 'hero' },
     h('p', { class: 'label' }, `Нараховано за ${view.span}`),
     h('p', { class: 'total' }, amount(view.total.pay)),
     h('p', { class: 'sub' }, view.ahead
       ? [view.ahead.days && `За ${view.ahead.days} `, h('b', { class: 'whole' }, `${view.ahead.days ? 'на' : 'На'} ${money(view.ahead.more)} більше,`), ' ', h('span', { class: 'whole' }, view.ahead.than)]
-      : view.total.count > 0 && servicesLabel(view.total.count)));
+      : view.total.count > 0 && servicesLabel(view.total.count)),
+    view.tips.month(view));
 }
 
 /** The second question after the total: how much of it is still to come. */
@@ -213,13 +244,16 @@ function balance({ kind, pay, paid }) {
 }
 
 function recent(view) {
-  const tile = ({ label, pay, count, isEmpty, isToday }) => h('div', { class: 'tile' },
+  const { lastDay } = view;
+  const tile = ({ label, pay, count, isEmpty, isToday }, from, to) => h('div', { class: 'tile' },
     h('span', {}, label),
     isEmpty ? h('b', {}, isToday ? NO_PAY_YET : 'Вільний день') : amount(pay),
-    count > 0 && h('span', {}, servicesLabel(count)));
+    count > 0 && h('span', {}, servicesLabel(count)),
+    view.tips.tile({ pay, isEmpty }, from, to));
   const today = view.days.find(day => day.date === view.today);
   return h('div', { class: 'recent' },
-    h('div', { class: 'tiles' }, tile(view.recent), tile(view.week)),
+    h('div', { class: 'tiles' }, tile(view.recent, lastDay, lastDay), tile(view.week, mondayOf(lastDay), addDays(mondayOf(lastDay), 6))),
+    view.tips.days(view),
     today.lines.length > 0 && h('div', { class: 'day' }, h('p', {}, 'Сьогодні по послугах'), linesOf(today.lines)),
     view.todayComes && !view.daysLate && !view.total.isEmpty && h('p', {}, `Сьогоднішні суми зʼявляться ${view.todayComes}`));
 }
@@ -274,9 +308,9 @@ function chart(view, opened) {
     const before = opened.date && chosen;
     pick(index);
     if (chosen === before) return;
-    const { date, lines } = view.days[chosen];
-    opened.date = date;
-    services.replaceChildren(...(lines.length ? [linesOf(lines)] : []));
+    const day = view.days[chosen];
+    opened.date = day.date;
+    services.replaceChildren(...[day.lines.length > 0 && linesOf(day.lines), view.tips.day(day)].filter(Boolean));
   }
   function chooseAt({ clientX }) {
     const { left, width } = plot.getBoundingClientRect();

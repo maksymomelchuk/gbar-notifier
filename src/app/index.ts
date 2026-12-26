@@ -7,6 +7,7 @@ import { Pusher } from './push';
 import { createRoutes } from './routes';
 import { createAppServer } from './server';
 import { AppState } from './state';
+import { Tips } from './tips';
 import { Watcher } from './watcher';
 
 const PORT = Number(process.env.APP_PORT) || 8790;
@@ -39,6 +40,6 @@ setInterval(() => {
   }
 }, CHECK_EVERY_MS);
 
-createAppServer(createRoutes(state, pusher, () => watcher.schedule(), APP_URL)).listen(PORT, '127.0.0.1', () => {
+createAppServer(createRoutes(state, pusher, new Tips(alert), () => watcher.schedule(), APP_URL)).listen(PORT, '127.0.0.1', () => {
   console.log(`Schedule app: http://127.0.0.1:${PORT}`);
 });

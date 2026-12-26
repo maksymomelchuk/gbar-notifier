@@ -97,10 +97,10 @@ export async function start({ refresh, openBooking, onSubscription }) {
     else refresh();
   });
 
-  // A new version has taken over: show it, unless a password is being typed.
+  // A new version has taken over: show it, unless a password or a sum is being typed.
   let controlled = Boolean(navigator.serviceWorker.controller);
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (controlled && !document.querySelector('input')?.value) location.reload();
+    if (controlled && !document.querySelector('input')?.value && !document.querySelector('dialog[open]')) location.reload();
     controlled = true;
   });
 

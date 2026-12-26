@@ -16,15 +16,15 @@ const SETTLED = 10;
 /** With fewer days than this a comparison of two months says nothing. */
 const COMPARE_FROM_DAY = 7;
 
-const addDays = (date, n) => new Date(utc(date).getTime() + n * 86_400_000).toISOString().slice(0, 10);
-const monthOf = date => date.slice(0, 7);
+export const addDays = (date, n) => new Date(utc(date).getTime() + n * 86_400_000).toISOString().slice(0, 10);
+export const monthOf = date => date.slice(0, 7);
 const yearOf = date => date.slice(0, 4);
 const dayOf = date => Number(date.slice(8));
 const daysIn = month => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate();
-const monthBefore = month => monthOf(addDays(`${month}-01`, -1));
+export const monthBefore = month => monthOf(addDays(`${month}-01`, -1));
 const monthAfter = month => monthOf(addDays(`${month}-01`, 31));
 const genitive = month => dayAndMonth(`${month}-01`).split(' ')[1];
-const mondayOf = date => addDays(date, -((utc(date).getUTCDay() + 6) % 7));
+export const mondayOf = date => addDays(date, -((utc(date).getUTCDay() + 6) % 7));
 
 export const monthName = month => MONTHS[Number(month.slice(5)) - 1];
 export const fullMonth = month => `${monthName(month)} ${yearOf(month)}`;
@@ -99,8 +99,12 @@ export function figures(earnings, now, month) {
   const monday = mondayOf(lastDay);
   const weeksAgo = daysBetween(monday, mondayOf(today)) / 7;
 
+  const before = ifShown(monthBefore(month));
+
   return {
-    today, since, month, isThisMonth, before: ifShown(monthBefore(month)), after: ifShown(monthAfter(month)), lastDay, wholeDay, days, best,
+    // On the 1st it belongs to the month before; if that one can't be opened, her tips of yesterday are shown here.
+    alsoTipsOf: isThisMonth && !before ? addDays(today, -1) : undefined,
+    today, since, month, isThisMonth, before, after: ifShown(monthAfter(month)), lastDay, wholeDay, days, best,
     sources: sources.filter(s => s.pay >= 0),
     deductions: sources.filter(s => s.pay < 0),
     total: sum(inMonth),
@@ -118,6 +122,16 @@ export function figures(earnings, now, month) {
     balance: isThisMonth ? balanceOf(earnings, month) : undefined,
     ahead: isThisMonth ? ahead(between, month, wholeDay, wholeDay < lastDay) : undefined,
     previousTotal: sum(rowsOf(monthBefore(month))),
+  };
+}
+
+/** The same view for the time when there is nothing of GBar to show: enough for her tips. */
+export function withoutFigures(now) {
+  const { date: today } = kyiv(now);
+  return {
+    today, month: monthOf(today), isThisMonth: true, days: [], years: [], status: '', total: sum([]),
+    // On the 1st it belongs to the month before, which can't be opened without the sums.
+    alsoTipsOf: addDays(today, -1),
   };
 }
 
@@ -182,6 +196,7 @@ function ahead(between, month, lastDay, isLaterShown) {
   };
 }
 
-function dayWord(date, today) {
+/** "сьогодні", "вчора" or "5 грудня" */
+export function dayWord(date, today) {
   return ['сьогодні', 'вчора'][daysBetween(date, today)] ?? dayAndMonth(date);
 }

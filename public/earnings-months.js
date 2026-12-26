@@ -2,7 +2,7 @@
 import { h, icon, capital } from './kit.js';
 import { fullMonth, monthName, money } from './earnings-figures.js';
 
-/** The months next to this one, and all of them. */
+/** The months next to this one, and all of them. In this month her thumb finds the button for tips here. */
 export function monthsBar(view, openAll) {
   const step = (month, kind) => (month
     ? h('button', { class: kind, 'aria-label': capital(fullMonth(month)), onclick: () => view.show(month) },
@@ -10,8 +10,8 @@ export function monthsBar(view, openAll) {
     : h('span', {}));
   return h('nav', { class: 'months-bar', 'aria-label': 'Місяці' },
     step(view.before, 'before'),
-    h('button', { class: 'all', onclick: openAll }, 'Усі місяці'),
-    step(view.after, 'after'));
+    view.years.length ? h('button', { class: 'all', onclick: openAll }, 'Усі місяці') : h('span', {}),
+    (view.isThisMonth && view.tips.barButton()) || step(view.after, 'after'));
 }
 
 /** Every year has the same twelve places, so summers stand under summers. */

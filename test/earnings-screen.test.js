@@ -6,8 +6,10 @@ const { root } = require('./support/dom');
 
 let showEarnings;
 let refreshEarnings;
+let createTips;
 before(async () => {
   ({ showEarnings, refreshEarnings } = await import('../public/earnings.js'));
+  ({ createTips } = await import('../public/tips-store.js'));
 });
 
 const row = (date, pay, service = 'Вечірній ТОП') => ({ date, pay, service, quantity: 1 });
@@ -27,7 +29,12 @@ let loadMonth;
 beforeEach(async () => {
   server = FIRST;
   loadMonth = async () => ({ rows: OCTOBER });
-  await showEarnings(root, { load: async () => server && structuredClone(server), loadMonth: name => loadMonth(name), onBack() {} });
+  // No tips in any month: what this screen does with them is in tips-screen.test.js.
+  const tipsStore = createTips(async (_, path) => {
+    const month = path.split('month=')[1];
+    return { status: 200, json: { from: `${month ?? '2026-11'}-01`, to: `${month ?? '2027-01'}-28`, tips: [] } };
+  });
+  await showEarnings(root, { tipsStore, load: async () => server && structuredClone(server), loadMonth: name => loadMonth(name), onBack() {} });
 });
 
 const text = () => root.textContent.replace(/\s+/g, ' ');

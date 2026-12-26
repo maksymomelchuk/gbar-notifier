@@ -1,6 +1,7 @@
 import { h, icon, isLate, kyiv, plural, whenText } from './kit.js';
 import { showSchedule, openDay, swipeEnded } from './schedule.js';
 import { showEarnings, refreshEarnings } from './earnings.js';
+import { askServer, createTips } from './tips-store.js';
 
 // window.PREVIEW exists only in the local preview: it forces a screen and a data state.
 const PREVIEW = window.PREVIEW;
@@ -39,13 +40,14 @@ function show(...children) {
 /** Throws without an answer. */
 async function ask(path, params = {}) {
   const query = String(new URLSearchParams({ ...params, ...(PREVIEW && { state: PREVIEW.state, at: PREVIEW.at }) }));
-  const res = await fetch(path + (query && `?${query}`), { signal: AbortSignal.timeout(8000) });
-  if (res.status === 401) {
+  const { status, json } = await askServer('GET', path + (query && `?${query}`));
+  if (status === 401) {
     localStorage.removeItem(SAVED_KEY);
     return { signedOut: true };
   }
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return { data: await res.json() };
+  if (json?.error === 'no_earnings_yet') return { data: { isNone: true } };
+  if (status !== 200 || !json) throw new Error(`HTTP ${status}`);
+  return { data: json };
 }
 
 async function loadSchedule() {
@@ -81,7 +83,7 @@ async function scheduleScreen() {
     schedule, status, onNoData,
     offset: clockOffset(schedule),
     onSettings: settingsScreen,
-    onEarnings: schedule.hasEarnings && earningsScreen,
+    onEarnings: earningsScreen,
   });
 
   const saved = !PREVIEW && !isSchedule() && savedSchedule();
@@ -125,9 +127,17 @@ function earningsScreen(event) {
   showEarnings(root, {
     load: () => loadEarnings('/api/earnings'),
     loadMonth: month => loadEarnings('/api/earnings/month', { month }),
+    tipsStore: createTips(PREVIEW && askPreview),
     onBack: scheduleScreen,
+    onSignedOut: signedOut,
     from: event?.currentTarget,
   });
+}
+
+function askPreview(method, path, body) {
+  const isLost = PREVIEW.state === 'earn-offline' || (PREVIEW.state === 'tips-offline' && method === 'POST');
+  if (isLost) return Promise.reject(new Error('offline'));
+  return askServer(method, `${path}${path.includes('?') ? '&' : '?'}${new URLSearchParams(PREVIEW)}`, body);
 }
 
 /** Never saved on the phone. Undefined without an answer, and after a sign-out, which opens the sign-in screen. */
@@ -365,7 +375,7 @@ const previewScreens = {
 
 function start() {
   if (PREVIEW) {
-    (PREVIEW.state.startsWith('earn') ? earningsScreen : previewScreens[PREVIEW.state] ?? scheduleScreen)();
+    (/^(earn|tips)/.test(PREVIEW.state) ? earningsScreen : previewScreens[PREVIEW.state] ?? scheduleScreen)();
     window.addEventListener('preview-reload', scheduleScreen);
     return;
   }

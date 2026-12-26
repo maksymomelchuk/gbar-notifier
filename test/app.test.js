@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { describe, it } = require('node:test');
 const fs = require('fs');
 const vm = require('vm');
-const { createBox, createPhone, until, sleep } = require('./support/box');
+const { createBox, createPhone, signedInPhone, until, sleep } = require('./support/box');
 const { kyivDate, kyivTime } = require('../dist/app/dates');
 
 const NOW = '2026-12-25T10:00:00Z';
@@ -31,12 +31,6 @@ function check(name, run, now = NOW) {
       await box.close();
     }
   });
-}
-
-async function signedInPhone(box, app, name = 'iPhone', address) {
-  const phone = createPhone(app, address);
-  assert.equal((await phone.signIn(box.addPhone(name))).status, 200);
-  return phone;
 }
 
 async function subscribedPhone(box, app, name) {
@@ -452,7 +446,7 @@ describe('app', { concurrency: 8 }, () => {
     let app = await box.startApp();
     const build = async () => JSON.parse((await (await fetch(`${app.url}/sw.js`)).text()).match(/BUILD = (.+);/)[1]);
     const before = await build();
-    for (const file of ['/', '/app.js', '/app.css', '/device.js', '/schedule.js', '/theme.js', '/hidden-changes.js', '/day.js', '/kit.js', '/earnings.js', '/earnings.css', '/fonts/unbounded-cyrillic.woff2', '/fonts/unbounded-latin.woff2']) assert.ok(before.files.includes(file), file);
+    for (const file of ['/', '/app.js', '/app.css', '/device.js', '/schedule.js', '/theme.js', '/hidden-changes.js', '/day.js', '/kit.js', '/earnings.js', '/earnings.css', '/tips.js', '/tips-store.js', '/tips.css', '/fonts/unbounded-cyrillic.woff2', '/fonts/unbounded-latin.woff2']) assert.ok(before.files.includes(file), file);
     for (const file of before.files) assert.equal((await fetch(app.url + file)).status, 200, file);
     assert.equal((await fetch(`${app.url}/fonts/unbounded-latin.woff2`)).headers.get('content-type'), 'font/woff2');
     await app.stop();
