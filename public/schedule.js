@@ -68,7 +68,6 @@ function buildView(schedule, status, now) {
 /**
  * Draws the schedule into `root` and keeps the clock running.
  * `status`: 'fresh' from the server, 'saved' while the server is being asked, 'slow' if that takes long, 'offline'.
- * `onEarnings` is missing while there are no earnings to open.
  * `offset` is the difference between the shown clock and the phone's one; only the preview has one.
  */
 export function showSchedule(root, { schedule, status, offset = 0, onSettings, onEarnings, onNoData }) {
@@ -79,7 +78,7 @@ export function showSchedule(root, { schedule, status, offset = 0, onSettings, o
   const draw = () => {
     const view = buildView(schedule, status, new Date(Date.now() + offset));
     if (!view) return onNoData();
-    const key = JSON.stringify([view.days, view.time, freshnessText(view), Boolean(onEarnings)]);
+    const key = JSON.stringify([view.days, view.time, freshnessText(view)]);
     // Nothing new to see: leave the screen and its opening animation alone.
     if (key !== shown.key || !shown.shell.isConnected) shown = { shell: render(root, view, onSettings, onEarnings), view, key };
     followTarget();
@@ -144,7 +143,7 @@ function render(root, view, onSettings, onEarnings) {
     h('header', { class: 'top' },
       h('div', { class: 'grow' }, title, subtitle),
       back,
-      onEarnings && h('button', { class: 'icon-button earn-open', 'aria-label': 'Заробіток', onclick: onEarnings }, h('i', { class: 'hryvnia' }, '₴')),
+      h('button', { class: 'icon-button earn-open', 'aria-label': 'Заробіток', onclick: onEarnings }, h('i', { class: 'hryvnia' }, '₴')),
       h('button', { class: 'icon-button', 'aria-label': 'Налаштування', onclick: onSettings }, icon('gear'))),
     picker,
     freshness(view),

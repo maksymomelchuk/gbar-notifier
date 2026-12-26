@@ -8,9 +8,11 @@ import path from 'path';
 import { kyivDate, kyivInstant, kyivTime } from './dates';
 import { earningsAnswer } from './earnings';
 import { previewClock, previewSchedule } from './preview-data';
-import { previewEarnings } from './preview-earnings';
+import { previewEarnings, previewTips } from './preview-earnings';
+import { tipsRoutes } from './routes';
 import { widgetData } from './schedule';
 import { createAppServer, listFiles, send, sendFile, sendJson, Handler } from './server';
+import { Tips } from './tips';
 import { Schedule, ScheduleAnswer } from './types';
 
 const PORT = Number(process.env.PREVIEW_PORT) || 4780;
@@ -18,6 +20,7 @@ const ROOT = path.join(__dirname, '..', '..');
 const previewFiles = listFiles(path.join(ROOT, 'preview'));
 
 const page: Handler = (_req, res) => {
+  tipsOf.clear();
   const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf-8');
   // Loaded before app.js, which picks up window.PREVIEW.
   const extra = '<link rel="stylesheet" href="/preview/preview.css"><script src="/preview/preview.js" type="module"></script>';
@@ -34,6 +37,25 @@ function madeUp(url: URL): { schedule: Schedule; now: Date; date: string } {
   return { schedule: previewSchedule(state, date, now, clock.shift), now, date };
 }
 
+const NO_EARNINGS = ['no-earnings', 'tips-no-earnings'];
+
+/** The real rules on made-up tips in a temporary folder, one for each state. Opening the page starts them anew. */
+const tipsOf = new Map<string, Tips>();
+function madeUpTips(url: URL): Tips {
+  const state = url.searchParams.get('state') ?? '';
+  const known = tipsOf.get(state);
+  if (known) return known;
+  const { now } = madeUp(url);
+  const then = NO_EARNINGS.includes(state) ? now : new Date(previewEarnings(state, now).earnings.now);
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'gbar-preview-tips-'));
+  const tips = new Tips(console.log, folder, () => then);
+  previewTips(state, kyivDate(then)).forEach((tip, i) => tips.add({ id: `made-up-${i}`, ...tip }));
+  if (state === 'tips-unreadable') fs.writeFileSync(path.join(folder, 'tips.json'), 'broken');
+  tipsOf.set(state, tips);
+  return tips;
+}
+const tipsRoute = (route: string): Handler => (req, res, url) => tipsRoutes(madeUpTips(url), handler => handler)[route](req, res, url);
+
 const routes: Record<string, Handler> = {
   'GET /': page,
   'GET /api/schedule': (_req, res, url) => {
@@ -43,13 +65,16 @@ const routes: Record<string, Handler> = {
   },
   'GET /api/earnings': (_req, res, url) => {
     const { now } = madeUp(url);
-    const { earnings, old, tips } = previewEarnings(url.searchParams.get('state') ?? '', now);
-    sendJson(res, 200, { ...earningsAnswer(earnings, old), now: earnings.now, tips });
+    const state = url.searchParams.get('state') ?? '';
+    if (NO_EARNINGS.includes(state)) return sendJson(res, 503, { error: 'no_earnings_yet' });
+    const { earnings, old } = previewEarnings(state, now);
+    sendJson(res, 200, { ...earningsAnswer(earnings, old), now: earnings.now });
   },
   'GET /api/earnings/month': (_req, res, url) => {
     const { old } = previewEarnings(url.searchParams.get('state') ?? '', madeUp(url).now);
     sendJson(res, 200, { rows: old.months[url.searchParams.get('month') ?? ''] });
   },
+  ...Object.fromEntries(['GET /api/tips', 'POST /api/tips', 'POST /api/tips/fix', 'POST /api/tips/delete', 'POST /api/tips/restore'].map(route => [route, tipsRoute(route)])),
   'GET /preview/widget-data': (_req, res, url) => {
     const { schedule, now, date } = madeUp(url);
     sendJson(res, 200, { ...widgetData(schedule, date), now });

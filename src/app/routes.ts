@@ -10,7 +10,7 @@ import { Pusher } from './push';
 import { widgetData } from './schedule';
 import { Handler, listFiles, PUBLIC_DIR, send, sendJson } from './server';
 import { AppState, sameSecret, Session, SESSION_MS } from './state';
-import { addTip, deleteTip, fixTip, readTips, restoreTip, TipsAnswer } from './tips';
+import { Tips } from './tips';
 import { Earnings, Schedule, ScheduleAnswer } from './types';
 
 const COOKIE = '__Host-session';
@@ -84,9 +84,28 @@ function serviceWorker(): string {
   return `const BUILD = ${JSON.stringify(build)};\n${fs.readFileSync(path.join(PUBLIC_DIR, 'sw.js'), 'utf-8')}`;
 }
 
+/** The sums are only in these answers: never in the log, a notification or the widget. `guard` lets a request through or not. */
+export function tipsRoutes(tips: Tips, guard: (handler: Handler) => Handler): Record<string, Handler> {
+  const change = (work: (body: Record<string, unknown>) => ReturnType<Tips['add']>): Handler => guard(async (req, res) => {
+    const { status, body } = work(await readBody(req));
+    sendJson(res, status, body);
+  });
+  return {
+    'GET /api/tips': guard((_req, res, url) => {
+      const { status, body } = tips.read(url.searchParams.get('month'));
+      sendJson(res, status, body);
+    }),
+    'POST /api/tips': change(body => tips.add(body)),
+    'POST /api/tips/fix': change(body => tips.fix(body)),
+    'POST /api/tips/delete': change(body => tips.delete(body)),
+    'POST /api/tips/restore': change(body => tips.restore(body)),
+  };
+}
+
 export function createRoutes(
   state: AppState,
   pusher: Pusher,
+  tips: Tips,
   getSchedule: () => Schedule | undefined,
   appUrl: string
 ): Record<string, Handler> {
@@ -114,12 +133,6 @@ export function createRoutes(
     if (!session) return sendJson(res, 401, { error: 'signed_out' });
     if (state.renew(session)) res.setHeader('Set-Cookie', sessionCookie(token, SESSION_MS));
     return handler(session, req, res, url);
-  });
-
-  /** Sums never go to the log, a notification or the widget: they are only in these answers. */
-  const changeTip = (change: (body: Record<string, unknown>) => TipsAnswer): Handler => signedIn(async (_session, req, res) => {
-    const { status, body } = change(await readBody(req));
-    sendJson(res, status, body);
   });
 
   return {
@@ -169,14 +182,7 @@ export function createRoutes(
       else sendJson(res, 404, { error: 'no_such_month' });
     }),
 
-    'GET /api/tips': signedIn((_session, _req, res, url) => {
-      const { status, body } = readTips(url.searchParams.get('month'));
-      sendJson(res, status, body);
-    }),
-    'POST /api/tips': changeTip(addTip),
-    'POST /api/tips/fix': changeTip(fixTip),
-    'POST /api/tips/delete': changeTip(deleteTip),
-    'POST /api/tips/restore': changeTip(restoreTip),
+    ...tipsRoutes(tips, handler => signedIn((_session, req, res, url) => handler(req, res, url))),
 
     'GET /api/push': signedIn((_session, _req, res) => sendJson(res, 200, { publicKey: state.data.vapid.publicKey })),
 

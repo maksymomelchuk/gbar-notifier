@@ -1,9 +1,8 @@
-// Prototype: her tips on the earnings screen, in one of two places. Nothing is saved, a reload brings the made-up ones back.
-//   'bar':  the button is in the bar under the thumb and opens a sheet; the tips stand beside the sums they belong to.
-//   'card': one card holds the button, the entries and all the totals; a sum is chosen in place.
-// The sums of GBar are only read here, never changed.
-import { h, icon, dayAndMonth, capital } from './kit.js';
-import { mondayOf, money, monthName } from './earnings-figures.js';
+// Her tips on the earnings screen: the button in the bar under her thumb, the sheet it opens, and the lines beside
+// the sums of GBar, which are only read here. tips-store.js talks to the server.
+import { h, kyiv, dayAndMonth } from './kit.js';
+import { addDays, mondayOf, money, monthBefore, monthOf } from './earnings-figures.js';
+import { newTipId } from './tips-store.js';
 
 const QUICK = [50, 100, 200];
 const MOST_DIGITS = 5;
@@ -11,208 +10,286 @@ const UNDO_MS = 6000;
 /** The second half of a double tap must not hit what has just appeared under the finger. */
 const DOUBLE_TAP_MS = 300;
 
-/** Outlives the screen, so that a look at the schedule doesn't lose them. */
-let list;
-let nextId = 1;
+/** What to say when something was not saved. */
+const FAILURES = {
+  offline: 'Немає звʼязку. Спробуйте ще раз, двічі не додасться.',
+  'not-saved': 'Сервер поки не може зберегти. Спробуйте ще раз за кілька хвилин.',
+  refused: 'Сервер не прийняв цей день. Перевірте дату й час на телефоні.',
+};
+/** Another phone was faster. Its change stays, and trying again would make no sense. */
+const OUTDATED = {
+  changed: 'Цю суму вже змінили на іншому телефоні',
+  gone: 'Цю суму вже видалили на іншому телефоні',
+};
 
-/** `redraw` draws the page again after every change. */
-export function tipsOn(screen, place, redraw) {
-  /** What is being added or fixed in the card: { at: 'card' | 'chart', date, entry, isTyping }. */
-  let editing;
+const sum = tips => tips.reduce((all, { pay }) => all + pay, 0);
+const line = (name, pay) => h('p', { class: 'tip-line' }, h('span', {}, name), h('b', {}, money(pay)));
+
+/**
+ * `clock` gives the time of the screen, `redraw` draws the page again after every change, `onSignedOut` leaves it.
+ * The methods that return elements take the view of figures(), or only { today, month, isThisMonth } if there are none.
+ */
+export function tipsOn(screen, { store, clock, redraw, onSignedOut }) {
+  /** While the sheet is open: closes it. */
+  let closeSheet;
   /** The entry that has just come, for its little jump. */
   let fresh;
+  /** The id of an entry that may have been saved although no answer came. Used again until the server says what it has. */
+  let unsure;
   let deafUntil = 0;
-  let undoTimer;
-  const undoBar = h('div', { class: 'tip-undo', role: 'status' });
-  screen.append(undoBar);
+  let barTimer;
+  const bar = h('div', { class: 'tip-bar', role: 'status' });
+  screen.append(bar);
 
+  const today = () => kyiv(clock()).date;
   const tap = action => () => {
     if (performance.now() < deafUntil) return;
     deafUntil = performance.now() + DOUBLE_TAP_MS;
     action();
   };
-  const between = (from, to) => list.filter(tip => tip.date >= from && tip.date <= to);
-  const sum = tips => tips.reduce((all, { pay }) => all + pay, 0);
-  const ofMonth = ({ month }) => sum(list.filter(({ date }) => date.startsWith(month)));
-  const ofWeek = monday => sum(list.filter(({ date }) => mondayOf(date) === monday));
 
-  // ---------- changes ----------
-
-  function change(next, text) {
-    const before = list;
-    list = next;
-    editing = undefined;
-    redraw();
-    fresh = undefined;
-    clearTimeout(undoTimer);
-    const hide = () => undoBar.replaceChildren();
-    undoBar.replaceChildren(h('div', {}, h('span', {}, text),
-      h('button', { onclick: tap(() => { list = before; clearTimeout(undoTimer); hide(); redraw(); }) }, 'Скасувати')));
-    undoTimer = setTimeout(hide, UNDO_MS);
+  /** Reads this month and the previous one, and `month` if it is older. */
+  async function load(month) {
+    const isOlder = month && month < monthBefore(monthOf(today()));
+    const results = await Promise.all([store.read(), isOlder && store.read(month)]);
+    if (results.some(result => result?.reason === 'signed-out')) return leave();
+    if (results.every(result => !result || result.ok)) unsure = undefined;
   }
-  function save({ date, entry }, pay) {
-    if (entry?.pay === pay) return close();
-    if (entry) {
-      fresh = entry.id;
-      return change(list.map(tip => (tip === entry ? { ...tip, pay } : tip)), `Було ${money(entry.pay)}, тепер ${money(pay)}`);
-    }
-    fresh = `new-${nextId++}`;
-    change([...list, { id: fresh, date, pay }], `Додано ${money(pay)}`);
-  }
-  const remove = ({ entry }) => change(list.filter(tip => tip !== entry), `Видалено ${money(entry.pay)}`);
-  function close() {
-    editing = undefined;
-    redraw();
+  function leave() {
+    closeSheet?.();
+    if (screen.isConnected) onSignedOut();
   }
 
-  function edit(wanted, today) {
-    if (place === 'bar') return openSheet(wanted, today);
-    editing = wanted;
+  // ---------- after a change ----------
+
+  /** With `isUndo` there is a way back beside the text. */
+  function say(text, isUndo) {
+    clearTimeout(barTimer);
+    const button = isUndo && h('button', { onclick: tap(undo) }, 'Скасувати');
+    bar.replaceChildren(h('div', {}, h('span', {}, text), button || ''));
+    barTimer = setTimeout(() => bar.replaceChildren(), UNDO_MS);
+  }
+  async function undo() {
+    clearTimeout(barTimer);
+    bar.firstChild.classList.add('is-busy');
+    const { ok, reason } = await store.undo();
+    if (reason === 'signed-out') return leave();
+    if (ok) bar.replaceChildren();
+    else if (OUTDATED[reason]) say(OUTDATED[reason]);
+    else say('Не вдалося скасувати', true);
     redraw();
   }
 
   // ---------- choosing a sum ----------
 
-  const dayText = (date, today) => (date === today ? 'за сьогодні' : `за ${dayAndMonth(date)}`);
+  const ofDay = date => (date === today() ? 'за сьогодні' : date === addDays(today(), -1) ? 'за вчора' : `за ${dayAndMonth(date)}`);
 
-  /** The sums, or the field for her own one. `type` switches to the field, inside the tap, or the iPhone shows no keyboard. */
-  function choices({ entry, isTyping }, { onSave, onRemove, type }) {
-    if (isTyping) {
-      const input = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', placeholder: '0', 'aria-label': 'Сума чайових, гривень' });
-      const done = h('button', { class: 'tip-done', disabled: true }, entry ? 'Зберегти' : 'Додати');
-      const value = () => Number(input.value);
-      input.addEventListener('input', () => {
-        input.value = input.value.replace(/[.,].*/, '').replace(/\D/g, '').replace(/^0+/, '').slice(0, MOST_DIGITS);
-        done.disabled = !value();
-      });
-      const submit = tap(() => value() && onSave(value()));
-      return h('form', { class: 'tip-own', onsubmit: event => { event.preventDefault(); submit(); } },
-        h('label', {}, input, h('span', { 'aria-hidden': 'true' }, '₴')), done);
-    }
-    return h('div', { class: 'tip-choices' },
-      QUICK.map(pay => h('button', { class: 'tip-coin', 'aria-label': money(pay), 'aria-pressed': entry && String(entry.pay === pay), onclick: tap(() => onSave(pay)) }, String(pay))),
-      h('button', { class: 'tip-other', onclick: tap(type) }, 'Інша сума'),
-      entry && h('button', { class: 'tip-remove', onclick: tap(onRemove) }, 'Видалити'));
-  }
-
-  function openSheet(wanted, today) {
-    const { entry, date } = wanted;
-    const inside = h('div', {});
+  /** For a new tip on `date`, or to fix `entry`. With `isSwitchable` she can still go over to yesterday. */
+  function openSheet({ date, entry, isSwitchable }) {
+    const id = entry?.id ?? unsure ?? newTipId();
+    let isOpen = true;
+    let isBusy = false;
+    let hasFailed = false;
+    const choices = h('div', {});
+    const problem = h('p', { class: 'tip-problem', role: 'alert' });
     const sheet = h('dialog', { class: 'tip-sheet', 'aria-labelledby': 'tip-title' },
       h('h2', { id: 'tip-title' }, entry ? `Чайові ${money(entry.pay)}` : 'Чайові'),
-      h('p', {}, dayText(date, today)), inside,
-      h('button', { class: 'quiet', onclick: tap(() => sheet.close()) }, 'Закрити'));
-    const draw = isTyping => inside.replaceChildren(choices({ entry, isTyping }, {
-      onSave: pay => { sheet.close(); save(wanted, pay); },
-      onRemove: () => { sheet.close(); remove(wanted); },
-      type: () => { draw(true); inside.querySelector('input').focus(); },
-    }));
-    draw(false);
-    const stop = aboveKeyboard(hidden => sheet.style.setProperty('--keyboard', `${hidden}px`));
-    sheet.addEventListener('click', event => event.target === sheet && tap(() => sheet.close())());
-    sheet.addEventListener('close', () => { stop(); sheet.remove(); });
+      isSwitchable ? daySwitch() : h('p', {}, ofDay(date)),
+      choices, problem,
+      h('button', { class: 'quiet', onclick: tap(() => close()) }, 'Закрити'));
+
+    /** Both days are those of the moment of opening: midnight doesn't move the entry. */
+    function daySwitch() {
+      const days = [[date, 'Сьогодні'], [addDays(date, -1), 'Вчора']];
+      const buttons = days.map(([day, name]) => h('button', {
+        'aria-pressed': String(day === date),
+        onclick: () => {
+          if (isBusy) return;
+          date = day;
+          buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(days[i][0] === day)));
+        },
+      }, name));
+      return h('div', { class: 'choices', role: 'group', 'aria-label': 'День' }, buttons);
+    }
+
+    const saveWith = (button, pay) => send(button, () => (entry ? store.fix(entry, pay) : store.add({ id, date, pay })),
+      `${entry ? 'Тепер' : 'Додано'} ${money(pay)}${entry || date === today() ? '' : ` ${ofDay(date)}`}`, pay);
+
+    /** The sheet stays until the server has answered, so that nothing is shown as saved before it is. */
+    async function send(button, change, text, pay) {
+      if (isBusy) return;
+      if (entry?.pay === pay) return close();
+      isBusy = true;
+      problem.textContent = '';
+      sheet.setAttribute('aria-busy', 'true');
+      button.classList.add('is-busy');
+      const [result] = await Promise.all([change(), new Promise(resolve => setTimeout(resolve, DOUBLE_TAP_MS))]);
+      isBusy = false;
+      sheet.setAttribute('aria-busy', 'false');
+      button.classList.remove('is-busy');
+      if (result.reason === 'signed-out') return leave();
+      const isFinal = result.ok || OUTDATED[result.reason];
+      hasFailed = !isFinal;
+      if (isFinal) {
+        if (!entry) unsure = undefined;
+        fresh = result.tip?.id;
+        say(OUTDATED[result.reason] ?? text, result.ok);
+        return isOpen ? close() : redraw();
+      }
+      const failed = pay ? `${money(pay)} не збережено.` : 'Не видалено.';
+      if (isOpen) return void (problem.textContent = `${failed} ${FAILURES[result.reason]}`);
+      // A tapped notification has closed the sheet meanwhile.
+      say(failed);
+      settle();
+    }
+
+    function choose(isTyping) {
+      if (isTyping) {
+        choices.replaceChildren(ownSum(saveWith, entry));
+        // Inside the tap, or the iPhone shows no keyboard.
+        choices.querySelector('.tip-input').focus();
+        return;
+      }
+      choices.replaceChildren(h('div', { class: 'tip-choices' },
+        QUICK.map(pay => {
+          const coin = h('button', {
+            class: 'tip-coin', 'aria-label': money(pay), 'aria-pressed': entry && String(entry.pay === pay), onclick: tap(() => saveWith(coin, pay)),
+          }, String(pay));
+          return coin;
+        }),
+        h('button', { class: 'tip-other', onclick: tap(() => isBusy || choose(true)) }, 'Інша сума'),
+        entry && removeButton()));
+    }
+    function removeButton() {
+      const remove = () => send(button, () => store.remove(entry), `Видалено ${money(entry.pay)}`);
+      const button = h('button', { class: 'tip-remove', onclick: tap(remove) }, 'Видалити');
+      return button;
+    }
+
+    /** After a failure only a new reading can tell whether the entry has arrived all the same. */
+    async function settle() {
+      if (!entry) unsure = id;
+      await load(monthOf(date));
+      redraw();
+    }
+    function close() {
+      if (isBusy) return;
+      sheet.close();
+      closed();
+    }
+    function closed() {
+      if (!isOpen) return;
+      isOpen = false;
+      closeSheet = undefined;
+      stopWatching();
+      sheet.remove();
+      redraw();
+      fresh = undefined;
+      if (hasFailed) settle();
+    }
+
+    choose(false);
+    const stopWatching = watchKeyboard(hidden => sheet.style.setProperty('--keyboard', `${hidden}px`));
+    sheet.addEventListener('click', event => event.target === sheet && tap(close)());
+    sheet.addEventListener('cancel', event => isBusy && event.preventDefault());
+    sheet.addEventListener('close', closed);
+    closeSheet = () => { sheet.close(); closed(); };
     document.body.append(sheet);
     sheet.showModal();
   }
 
-  /** The same in the card, where the button was. */
-  function inPlace(today) {
-    const { entry, date } = editing;
-    const el = h('div', { class: 'tip-edit' },
-      h('header', {}, h('strong', {}, `${entry ? `Чайові ${money(entry.pay)}` : 'Чайові'} ${dayText(date, today)}`),
-        h('button', { class: 'icon-button', 'aria-label': 'Закрити', onclick: tap(close) }, icon('cross'))),
-      choices(editing, {
-        onSave: pay => save(editing, pay), onRemove: () => remove(editing),
-        type: () => { editing.isTyping = true; redraw(); screen.querySelector('.tip-own input').focus(); },
-      }));
-    return el;
-  }
-  if (place === 'card') {
-    const stop = aboveKeyboard((hidden, bottom) => {
-      if (!screen.isConnected) return stop();
-      screen.style.setProperty('--keyboard', `${hidden}px`);
-      const form = hidden && screen.querySelector('.tip-own');
-      const covered = form ? form.getBoundingClientRect().bottom + 14 - bottom : 0;
-      if (covered > 0) screen.querySelector('.scroll').scrollTop += covered;
-    });
-  }
-
   // ---------- on the page ----------
 
-  const addButton = (at, date, today, kind = '') => h('button', { class: `tip-add ${kind}`, onclick: tap(() => edit({ at, date }, today)) }, '+ Чайові');
-  const entries = (at, tips, today) => tips.length > 0 && h('ul', { class: 'tip-entries' }, tips.map(entry => h('li', {},
+  const between = (from, to) => store.list().filter(tip => tip.date >= from && tip.date <= to);
+  const ofMonth = month => store.list().filter(tip => monthOf(tip.date) === month);
+  /** What the chart can open, with the tips under the services. */
+  const isInChart = (view, date) => Boolean(view.best) && view.days.some(day => day.date === date && day.kind !== 'unknown');
+  const entries = tips => h('ul', { class: 'tip-entries' }, tips.map(entry => h('li', {},
     h('button', {
       class: entry.id === fresh && 'is-fresh', 'aria-label': `Чайові ${money(entry.pay)}, змінити`,
-      'aria-pressed': editing?.at === at && editing.entry === entry && 'true', onclick: tap(() => edit({ at, date: entry.date, entry }, today)),
+      onclick: tap(() => openSheet({ date: entry.date, entry })),
     }, money(entry.pay)))));
-  const line = (name, pay) => h('p', { class: 'tip-line' }, h('span', {}, name), h('b', {}, money(pay)));
 
   return {
+    load,
+    /** Whether the tips of a month are known. If not, nothing here may look like "no tips". */
+    hasRead: store.hasRead,
+    /** While she chooses or types, the page stays as it is. */
+    get isChoosing() { return Boolean(closeSheet); },
     /** Changes whenever something here would look different. */
-    get key() { return [list, editing]; },
-    start(tips) { list ??= tips; },
-    forget() { editing = undefined; },
+    keyOf: month => [store.list(), store.hasRead(month)],
 
-    barButton: ({ today, isThisMonth }) => place === 'bar' && isThisMonth && addButton('sheet', today, today, 'in-bar'),
+    barButton: () => store.hasRead(monthOf(today()))
+      && h('button', { class: 'tip-add in-bar', onclick: tap(() => openSheet({ date: today(), isSwitchable: true })) }, '+ Чайові'),
 
-    hero(view) {
-      const tips = ofMonth(view);
-      return place === 'bar' && tips > 0 && h('div', { class: 'tip-month' }, line('Чайові', tips),
-        !view.total.isEmpty && line('Разом із чайовими', view.total.pay + tips));
+    notice({ month }) {
+      if (store.hasRead(month)) return;
+      const again = h('button', {
+        onclick: async () => {
+          again.disabled = true;
+          await load(month);
+          again.disabled = false;
+          redraw();
+        },
+      }, 'Спробувати знову');
+      return h('p', { class: 'notice tip-notice' }, h('strong', {}, 'Чайові не завантажились.'), ' ', again);
     },
 
-    /** Under the sum of a day or a week. */
-    tile(view, { pay, isEmpty }, isWeek) {
-      const tips = isWeek ? ofWeek(mondayOf(view.lastDay)) : sum(between(view.lastDay, view.lastDay));
-      return place === 'bar' && tips > 0 && h('div', { class: 'tip-tile' }, line('Чайові', tips), !isEmpty && line('Разом', pay + tips));
+    month(view) {
+      const tips = sum(ofMonth(view.month));
+      return tips > 0 && h('div', { class: 'tip-month' }, line('Чайові', tips),
+        view.total && !view.total.isEmpty && line('Разом із чайовими', view.total.pay + tips));
     },
 
-    today({ today }) {
-      const tips = between(today, today);
-      return place === 'bar' && tips.length > 0 && h('div', { class: 'day tip-today' }, line('Чайові сьогодні', sum(tips)), entries('sheet', tips, today));
+    /** Under the sum of the days from `from` to `to`. */
+    tile({ pay, isEmpty }, from, to) {
+      const tips = sum(between(from, to));
+      return tips > 0 && h('div', { class: 'tip-tile' }, line('Чайові', tips), !isEmpty && line('Разом', pay + tips));
     },
 
-    card(view) {
-      if (place !== 'card') return;
-      const { today, isThisMonth, month } = view;
-      const tips = ofMonth(view);
-      const thisDay = between(today, today);
-      const day = view.days.find(({ date }) => date === today);
-      const monday = mondayOf(today);
-      const isWeekKnown = monday === mondayOf(view.lastDay);
-      // [name, tips, with the pay of GBar if that is there]
-      const rows = [
-        isThisMonth && ['Сьогодні', sum(thisDay), day.kind === 'worked' && day.pay],
-        isThisMonth && ['Цього тижня', ofWeek(monday), isWeekKnown && !view.week.isEmpty && view.week.pay],
-        [capital(monthName(month)), tips, !view.total.isEmpty && view.total.pay],
-      ].filter(row => row && row[1] > 0);
-      if (!isThisMonth && !rows.length) return;
-      return h('section', { class: 'tip-card', 'aria-label': 'Чайові' },
-        isThisMonth && (editing?.at === 'card' ? inPlace(today) : addButton('card', today, today)),
-        isThisMonth && entries('card', thisDay, today),
-        rows.length > 0 && h('table', {},
-          h('thead', {}, h('tr', {}, h('td', {}), h('th', { scope: 'col' }, 'Чайові'), h('th', { scope: 'col' }, 'Разом із чайовими'))),
-          h('tbody', {}, rows.map(([name, some, pay]) => h('tr', {}, h('th', { scope: 'row' }, name), h('td', {}, money(some)),
-            h('td', {}, pay === false ? '–' : money(pay + some)))))));
+    /** Today, and every other day of this page that has tips and can't be opened in the chart. */
+    days(view) {
+      const isShown = ({ date }) => (view.isThisMonth && date === view.today)
+        || ((monthOf(date) === view.month || (!view.days && date === addDays(view.today, -1))) && !isInChart(view, date));
+      const dates = [...new Set(store.list().filter(isShown).map(({ date }) => date))].sort().reverse();
+      return dates.map(date => {
+        const tips = between(date, date);
+        return h('div', { class: 'day tip-of-day' }, line(date === today() ? 'Чайові сьогодні' : `Чайові ${ofDay(date)}`, sum(tips)), entries(tips));
+      });
     },
 
     /** Under the services of the day she has picked in the chart. */
-    day({ date, pay, kind }, today) {
+    day({ date, pay, kind }) {
+      if (!store.hasRead(monthOf(date))) return;
       const tips = between(date, date);
       return h('div', { class: 'tip-day' },
-        tips.length > 0 && [line('Чайові', sum(tips)), kind === 'worked' && line('Разом із чайовими', pay + sum(tips)), entries('chart', tips, today)],
-        editing?.at === 'chart' && editing.date === date ? inPlace(today) : addButton('chart', date, today, 'is-small'));
+        tips.length > 0 && [line('Чайові', sum(tips)), kind === 'worked' && line('Разом із чайовими', pay + sum(tips)), entries(tips)],
+        h('button', { class: 'tip-add', onclick: tap(() => openSheet({ date })) }, '+ Чайові'));
     },
   };
 }
 
-/** The iPhone lays its keyboard over the page. Calls back with the height it hides and where it begins; returns a stop. */
-function aboveKeyboard(onChange) {
+/** The field for a sum of her own. A failed one stays in it. */
+function ownSum(saveWith, entry) {
+  const input = h('input', { class: 'tip-input', type: 'text', inputmode: 'numeric', autocomplete: 'off', placeholder: '0', 'aria-label': 'Сума чайових, гривень' });
+  const done = h('button', { class: 'tip-done', disabled: true }, entry ? 'Зберегти' : 'Додати');
+  input.addEventListener('input', () => {
+    input.value = input.value.replace(/[.,].*/, '').replace(/\D/g, '').replace(/^0+/, '').slice(0, MOST_DIGITS);
+    done.disabled = !input.value;
+  });
+  return h('form', {
+    class: 'tip-own',
+    onsubmit: event => {
+      event.preventDefault();
+      if (input.value) saveWith(done, Number(input.value));
+    },
+  }, h('label', {}, input, h('span', { 'aria-hidden': 'true' }, '₴')), done);
+}
+
+/** The iPhone lays its keyboard over the page. Calls back with the height it hides; returns a stop. */
+function watchKeyboard(onChange) {
   const seen = window.visualViewport;
-  const tell = () => {
-    const bottom = seen.offsetTop + seen.height;
-    onChange(Math.max(0, Math.round(document.documentElement.clientHeight - bottom)), bottom);
-  };
+  const tell = () => onChange(Math.max(0, Math.round(document.documentElement.clientHeight - seen.offsetTop - seen.height)));
   for (const type of ['resize', 'scroll']) seen.addEventListener(type, tell);
   return () => { for (const type of ['resize', 'scroll']) seen.removeEventListener(type, tell); };
 }

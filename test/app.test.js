@@ -452,7 +452,7 @@ describe('app', { concurrency: 8 }, () => {
     let app = await box.startApp();
     const build = async () => JSON.parse((await (await fetch(`${app.url}/sw.js`)).text()).match(/BUILD = (.+);/)[1]);
     const before = await build();
-    for (const file of ['/', '/app.js', '/app.css', '/device.js', '/schedule.js', '/theme.js', '/hidden-changes.js', '/day.js', '/kit.js', '/earnings.js', '/earnings.css', '/fonts/unbounded-cyrillic.woff2', '/fonts/unbounded-latin.woff2']) assert.ok(before.files.includes(file), file);
+    for (const file of ['/', '/app.js', '/app.css', '/device.js', '/schedule.js', '/theme.js', '/hidden-changes.js', '/day.js', '/kit.js', '/earnings.js', '/earnings.css', '/tips.js', '/tips-store.js', '/tips.css', '/fonts/unbounded-cyrillic.woff2', '/fonts/unbounded-latin.woff2']) assert.ok(before.files.includes(file), file);
     for (const file of before.files) assert.equal((await fetch(app.url + file)).status, 200, file);
     assert.equal((await fetch(`${app.url}/fonts/unbounded-latin.woff2`)).headers.get('content-type'), 'font/woff2');
     await app.stop();

@@ -16,12 +16,12 @@ const SETTLED = 10;
 /** With fewer days than this a comparison of two months says nothing. */
 const COMPARE_FROM_DAY = 7;
 
-const addDays = (date, n) => new Date(utc(date).getTime() + n * 86_400_000).toISOString().slice(0, 10);
-const monthOf = date => date.slice(0, 7);
+export const addDays = (date, n) => new Date(utc(date).getTime() + n * 86_400_000).toISOString().slice(0, 10);
+export const monthOf = date => date.slice(0, 7);
 const yearOf = date => date.slice(0, 4);
 const dayOf = date => Number(date.slice(8));
 const daysIn = month => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate();
-const monthBefore = month => monthOf(addDays(`${month}-01`, -1));
+export const monthBefore = month => monthOf(addDays(`${month}-01`, -1));
 const monthAfter = month => monthOf(addDays(`${month}-01`, 31));
 const genitive = month => dayAndMonth(`${month}-01`).split(' ')[1];
 export const mondayOf = date => addDays(date, -((utc(date).getUTCDay() + 6) % 7));

@@ -32,17 +32,19 @@ const STATES = {
     'earn-settled': 'Усе виплачено',
     'earn-ahead': 'Виплачено наперед',
     'earn-late': 'Не оновилось, суми дводенної давнини',
-    'no-earnings': 'Ще жодної суми: кнопки ₴ немає',
+    'no-earnings': 'Ще жодної суми',
     'earn-long': 'Понад чотири роки, шестизначні суми',
     'earn-filling': 'Старі місяці ще читаються',
     'earn-no-month': 'Старий місяць не завантажився',
     'earn-offline': 'Немає звʼязку',
   },
-  'Чайові: два варіанти': {
-    'tips-a': 'А: кнопка внизу, під пальцем',
-    'tips-a-new': 'А: ще без чайових',
-    'tips-b': 'Б: окрема картка з чайовими',
-    'tips-b-new': 'Б: ще без чайових',
+  'Чайові': {
+    tips: 'Кілька чайових сьогодні',
+    'tips-none': 'Ще без чайових',
+    'tips-start': 'Перші дні місяця без сум',
+    'tips-offline': 'Чайові не зберігаються: немає звʼязку',
+    'tips-unreadable': 'Чайові не читаються',
+    'tips-no-earnings': 'Заробіток не читається',
   },
   'Перший запуск': {
     install: 'Додати на початковий екран',
@@ -65,7 +67,6 @@ window.PREVIEW = {
   state: params.get('state') ?? '',
   // "13:05" shows the day at that time instead of the real one.
   at: params.get('at') ?? '',
-  tipsPlace: { a: 'bar', b: 'card' }[/^tips-(a|b)/.exec(params.get('state'))?.[1]],
 };
 
 if (window.PREVIEW.state === 'arriving') {

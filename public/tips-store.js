@@ -12,7 +12,7 @@
 const REASONS = { 400: 'refused', 401: 'signed-out', 403: 'refused', 409: 'changed', 410: 'gone' };
 const TIMEOUT_MS = 8000;
 
-async function askServer(method, path, body) {
+export async function askServer(method, path, body) {
   const res = await fetch(path, {
     method,
     headers: body && { 'Content-Type': 'application/json' },
@@ -56,7 +56,7 @@ export function createTips(ask = askServer) {
     if (reason === 'gone') known.delete(tip.id);
     return ok ? { ok, tip: json.tip } : { ok, reason };
   }
-  const sendFix = (tip, pay) => change('/api/tips/fix', tip, { pay, was: tip.pay });
+  const sendFix = (tip, pay, date) => change('/api/tips/fix', tip, { pay, was: tip.pay, date });
   async function sendDelete(tip) {
     const result = await change('/api/tips/delete', tip, { was: tip.pay });
     if (result.ok) known.delete(tip.id);
@@ -91,15 +91,15 @@ export function createTips(ask = askServer) {
 
     /**
      * `tip` is { id, date, pay } with an id from newTipId(). After a failure call it again with the same id, also if she
-     * has corrected the sum meanwhile: then the entry that may have been saved is corrected, and there is still one.
+     * has corrected the sum or the day meanwhile: then the entry that may have been saved is corrected, and there is still one.
      */
     async add(tip) {
       const earlier = sent.get(tip.id) ?? [];
       sent.set(tip.id, [...earlier, tip]);
       let result = await change('/api/tips', tip, { date: tip.date, pay: tip.pay });
       const there = known.get(tip.id);
-      if (result.reason === 'changed' && there.date === tip.date && earlier.some(old => same(old, there))) {
-        result = await sendFix(there, tip.pay);
+      if (result.reason === 'changed' && earlier.some(old => same(old, there))) {
+        result = await sendFix(there, tip.pay, tip.date);
       }
       if (result.ok) sent.delete(tip.id);
       return done(result, () => sendDelete(result.tip));

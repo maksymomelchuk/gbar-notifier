@@ -90,6 +90,9 @@ describe('tips', { concurrency: 6 }, () => {
     assert.deepEqual(await box.pays(phone), [100]);
     const other = await phone.post('/api/tips', add(1, 200));
     assert.deepEqual([other.status, other.json.tip.pay], [409, 100]);
+    const moved = await phone.post('/api/tips/fix', { id: add(1).id, pay: 100, was: 100, date: '2026-12-24' });
+    assert.equal(moved.json.tip.date, '2026-12-24');
+    assert.equal((await phone.post('/api/tips/fix', { id: add(1).id, pay: 100, was: 100, date: '2026-12-26' })).status, 400);
     await phone.post('/api/tips/delete', { id: add(1).id, was: 100 });
     assert.equal((await phone.post('/api/tips', add(1))).status, 410);
     assert.deepEqual(await box.pays(phone), []);
@@ -146,13 +149,13 @@ describe('tips', { concurrency: 6 }, () => {
     await app.stop();
     const die = moment => spawnSync(process.execPath, ['--require', path.join(__dirname, 'support/preload.js'), '-e', `
       const fs = require('fs');
-      const { addTip } = require('./dist/app/tips');
+      const { Tips } = require('./dist/app/tips');
       const die = () => process.kill(process.pid, 'SIGKILL');
       const { writeFileSync, renameSync } = fs;
       if (${JSON.stringify(moment)} === 'half') fs.writeFileSync = (file, text, how) => { writeFileSync(file, text.slice(0, text.length / 2), how); die(); };
       if (${JSON.stringify(moment)} === 'written') fs.renameSync = die;
       if (${JSON.stringify(moment)} === 'replaced') fs.renameSync = (...args) => { renameSync(...args); die(); };
-      addTip(${JSON.stringify(add(3, 70, '2026-12-01'))});
+      new Tips(() => {}).add(${JSON.stringify(add(3, 70, '2026-12-01'))});
     `], { cwd: box.dir, env: { PATH: process.env.PATH, FAKE_NOW: NOW } });
     // Today's copy is there already, so the first file written is the one with the tips.
     assert.ok(fs.existsSync(box.data(copyOf('2026-12-25'))));
@@ -211,6 +214,17 @@ describe('tips', { concurrency: 6 }, () => {
     fs.chmodSync(box.data(FILE), 0o600);
     assert.deepEqual(await box.pays(phone), [4321]);
     assert.match(app.log, /tips\.json is unreadable/);
+    // One message when the file breaks, not one for every request, and a new one when it breaks again.
+    const alerts = box.telegram.to('maksym');
+    assert.equal(alerts.length, 1);
+    fs.writeFileSync(box.data(FILE), 'broken');
+    for (const _ of [1, 2, 3]) await box.pays(phone);
+    await sleep(300);
+    assert.equal(box.telegram.to('maksym').length, 2);
+    fs.writeFileSync(box.data(FILE), good);
+    assert.match(alerts[0], /Файл чайових data\/tips\.json не читається/);
+    assert.doesNotMatch(alerts.join(), /4321|oops/);
+    assert.deepEqual(box.telegram.to('hers'), []);
     assert.doesNotMatch(app.log, /4321|oops/);
     assert.equal((await phone.get('/api/schedule')).status, 503, 'only because there is none in this test');
   });
@@ -321,8 +335,19 @@ describe('tips', { concurrency: 6 }, () => {
     line.answers = true;
     assert.equal((await store.add(add(1, 200))).ok, true);
     assert.deepEqual([pays(), await box.pays(phone)], [[200], [200]]);
+    // And with another day.
+    line.answers = false;
+    await store.add(add(3, 60));
+    line.answers = true;
+    assert.deepEqual((await store.add(add(3, 60, '2026-12-24'))).tip, add(3, 60, '2026-12-24'));
+    assert.deepEqual(await box.pays(phone), [200, 60]);
+    await store.undo();
+    await store.remove(add(1, 200));
+    await store.undo();
+    await store.add(add(4, 1));
     assert.equal((await store.undo()).ok, true);
-    assert.deepEqual(await box.pays(phone), []);
+    assert.deepEqual(await box.pays(phone), [200]);
+    await store.remove(add(1, 200));
 
     // Fixed on the other phone in between: that stays.
     line.answers = false;

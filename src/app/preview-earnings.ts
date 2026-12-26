@@ -60,30 +60,31 @@ function oldMonths(first: string, end: string, factor: number): OldEarnings {
   return { months, emptyYear: String(Number(first.slice(0, 4)) - 1) };
 }
 
-/** Made-up tips for the prototype of the two places: several today, some on other days, none before the previous month. */
-function previewTips(state: string, today: string): { id: string; date: string; pay: number }[] {
-  if (!/^tips-(a|b)$/.test(state)) return [];
-  const tips = [100, 50, 200].map((pay, i) => ({ id: `today-${i}`, date: today, pay }));
+/** Made-up tips: several today, some on other days. The previous month has some, the one before none. */
+export function previewTips(state: string, today: string): { date: string; pay: number }[] {
+  if (state === 'tips-start') return [{ date: today, pay: 100 }, { date: addDays(today, -1), pay: 50 }];
+  if (!['tips', 'tips-offline', 'tips-no-earnings'].includes(state)) return [];
+  const tips = [100, 50, 200].map(pay => ({ date: today, pay }));
   for (let date = addDays(today, -1); date >= previousMonthStart(today); date = addDays(date, -1)) {
     if (!dayRows(date, 0).length) continue;
     const count = dice(`${date} tips`, 4);
-    for (let i = 0; i < count; i++) tips.push({ id: `${date}-${i}`, date, pay: [50, 100, 100, 150, 200][dice(`${date} tip ${i}`, 5)] });
+    for (let i = 0; i < count; i++) tips.push({ date, pay: [50, 100, 100, 150, 200][dice(`${date} tip ${i}`, 5)] });
   }
   return tips;
 }
 
 /** Made-up earnings for a state of the preview, with the moment they are looked at. */
-export function previewEarnings(state: string, realNow: Date): { earnings: Earnings & { now: string }; old: OldEarnings; tips: ReturnType<typeof previewTips> } {
+export function previewEarnings(state: string, realNow: Date): { earnings: Earnings & { now: string }; old: OldEarnings } {
   let today = kyivDate(realNow);
   // A month needs some days to look like one.
   if (Number(today.slice(8)) < 12) today = addDays(`${today.slice(0, 7)}-01`, -4);
   const nextMonth = addMonths(monthOf(today), 1);
   if (state === 'earn-first') today = `${nextMonth}-03`;
+  if (state === 'tips-start') today = `${nextMonth}-02`;
   if (state === 'earn-start') today = `${nextMonth}-01`;
 
   const isEvening = state === 'earn-evening' || state === 'earn-free';
-  const hasTips = state === 'tips-a' || state === 'tips-b';
-  const isDay = state === 'earn-today' || state === 'earn-today-first' || hasTips;
+  const isDay = state === 'earn-today' || state === 'earn-today-first' || state === 'tips' || state === 'tips-offline';
   const now = kyivInstant(today, isEvening ? '20:40' : isDay ? '17:10' : kyivTime(realNow));
 
   const lastDay = isEvening ? today : addDays(today, state === 'earn-late' ? -2 : -1);
@@ -91,6 +92,7 @@ export function previewEarnings(state: string, realNow: Date): { earnings: Earni
   const rows: EarningsRow[] = [];
   for (let date = previousMonthStart(today); date <= lastDay; date = addDays(date, 1)) {
     const isThisMonth = date.startsWith(month);
+    if (state === 'tips-start' && isThisMonth) continue;
     const extra = state === 'earn-best' && isThisMonth ? 3 : state === 'earn-slower' && !isThisMonth ? 1 : 0;
     if (date === today && state === 'earn-free') continue;
     // The evening has to show a day with work, whatever weekday it is.
@@ -124,5 +126,5 @@ export function previewEarnings(state: string, realNow: Date): { earnings: Earni
     delete old.emptyYear;
     for (const read of Object.keys(old.months)) if (read < '2026') delete old.months[read];
   }
-  return { earnings: { now: now.toISOString(), readAt: (isDay ? kyivInstant(today, '16:45') : kyivInstant(lastDay, '20:00')).toISOString(), rows, balance, payouts }, old, tips: previewTips(state, today) };
+  return { earnings: { now: now.toISOString(), readAt: (isDay ? kyivInstant(today, '16:45') : kyivInstant(lastDay, '20:00')).toISOString(), rows, balance, payouts }, old };
 }

@@ -1,6 +1,7 @@
 import { h, icon, isLate, kyiv, plural, whenText } from './kit.js';
 import { showSchedule, openDay, swipeEnded } from './schedule.js';
 import { showEarnings, refreshEarnings } from './earnings.js';
+import { askServer, createTips } from './tips-store.js';
 
 // window.PREVIEW exists only in the local preview: it forces a screen and a data state.
 const PREVIEW = window.PREVIEW;
@@ -81,7 +82,7 @@ async function scheduleScreen() {
     schedule, status, onNoData,
     offset: clockOffset(schedule),
     onSettings: settingsScreen,
-    onEarnings: schedule.hasEarnings && earningsScreen,
+    onEarnings: event => earningsScreen(event, !schedule.hasEarnings),
   });
 
   const saved = !PREVIEW && !isSchedule() && savedSchedule();
@@ -120,15 +121,23 @@ function noDataScreen() {
 
 // ---------- earnings ----------
 
-function earningsScreen(event) {
+function earningsScreen(event, hasNoSums = false) {
   turn++;
   showEarnings(root, {
     load: () => loadEarnings('/api/earnings'),
     loadMonth: month => loadEarnings('/api/earnings/month', { month }),
+    hasNoSums,
+    tipsStore: createTips(PREVIEW && askPreview),
     onBack: scheduleScreen,
+    onSignedOut: () => signInScreen(),
     from: event?.currentTarget,
-    tipsPlace: PREVIEW?.tipsPlace,
   });
+}
+
+function askPreview(method, path, body) {
+  const isLost = PREVIEW.state === 'earn-offline' || (PREVIEW.state === 'tips-offline' && method === 'POST');
+  if (isLost) return Promise.reject(new Error('offline'));
+  return askServer(method, `${path}${path.includes('?') ? '&' : '?'}${new URLSearchParams(PREVIEW)}`, body);
 }
 
 /** Never saved on the phone. Undefined without an answer, and after a sign-out, which opens the sign-in screen. */
