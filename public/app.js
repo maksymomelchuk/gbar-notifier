@@ -1,5 +1,5 @@
 import { h, icon, isLate, kyiv, plural, whenText } from './kit.js';
-import { showSchedule, openDay } from './schedule.js';
+import { showSchedule, openDay, swipeEnded } from './schedule.js';
 import { showEarnings, refreshEarnings } from './earnings.js';
 
 // window.PREVIEW exists only in the local preview: it forces a screen and a data state.
@@ -106,10 +106,6 @@ async function scheduleScreen() {
   if (signedOut) return signInScreen();
   if (!schedule) return noDataScreen();
   draw(schedule, status);
-}
-
-async function swipeEnded() {
-  while (root.querySelector('.shell[data-moving]')) await new Promise(resolve => setTimeout(resolve, 100));
 }
 
 const isSchedule = () => Boolean(root.querySelector('.shell'));
@@ -278,6 +274,7 @@ function settingsScreen() {
           button('Перевірити', () => run(device?.sendTest, () => toast('Пробне сповіщення надіслано'))))
         : row('Вимкнені', 'Ви не дізнаєтесь про нові записи', button('Увімкнути', () => notificationsScreen()))),
     lastCheck,
+    themeGroup(),
     h('section', { class: 'group' },
       h('h2', {}, 'Віджет'),
       row('Скрипт для Scriptable', 'Вставте його в застосунок Scriptable',
@@ -292,6 +289,20 @@ function settingsScreen() {
       button('Вийти на всіх телефонах', () => confirmSheet('Вийти на всіх телефонах?',
         'На кожному телефоні доведеться знову ввести пароль і увімкнути сповіщення.', 'Вийти всюди', () => run(device?.signOutEverywhere, signedOut)), 'row link danger')));
   fillLastCheck(lastCheck);
+}
+
+function themeGroup() {
+  const button = (text, theme) => h('button', {
+    'aria-pressed': String(window.theme.choice() === theme),
+    onclick: ({ currentTarget }) => {
+      window.theme.choose(theme);
+      for (const other of currentTarget.parentElement.children) other.setAttribute('aria-pressed', String(other === currentTarget));
+    },
+  }, text);
+  return h('section', { class: 'group' },
+    h('h2', { id: 'theme-title' }, 'Тема'),
+    h('div', { class: 'choices', role: 'group', 'aria-labelledby': 'theme-title' },
+      button('Як на телефоні', null), button('Світла', 'light'), button('Темна', 'dark')));
 }
 
 /** When GBar was last read: what the phone has saved at once, then what the server says. */
