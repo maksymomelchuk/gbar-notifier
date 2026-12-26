@@ -183,3 +183,10 @@ check('what is still to be paid comes with the same page, and only as GBar shows
   assert.deepEqual(alerts, []);
   assert.doesNotMatch(log.join(), /5999|3000|1000/);
 });
+
+check('services of the old months lose their category too', async ({ gbar, checks, months }) => {
+  const names = [['Експрес пакет', 'Пакети послуг'], ["Денний Дейлі Б'юті", 'Пакети'], ['Коктейльний Препаті Сет топ майстер', 'Пакети']];
+  gbar.salary = names.map(([service, category]) => ({ date: '2025-07-01', pay: 100, service, category }));
+  await checks('2026-12-25T10:00:00Z', 5);
+  assert.deepEqual(months()['2025-07'].map(row => row.service), names.map(([service]) => service));
+});

@@ -7,7 +7,7 @@ import { cellTexts, cleanText } from './scraper';
 const TOLERANCE = 1;
 
 /** GBar puts the category right after the name, with only a space between them. */
-const CATEGORIES = ['Макіяж', 'Брови та вії', 'Дитячий макіяж', 'Додаткові матеріали'];
+const CATEGORIES = ['Макіяж', 'Брови та вії', 'Дитячий макіяж', 'Додаткові матеріали', 'Пакети', 'Пакети послуг'];
 /** The class of a row with money paid out to her. */
 const PAYOUT = 'worker-balance-salary-paid';
 const PRODUCT_LABEL = 'Процент от продаж';
