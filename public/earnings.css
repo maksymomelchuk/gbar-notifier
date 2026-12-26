@@ -155,6 +155,7 @@ button.place.best { background: var(--card-next); color: var(--on-next); }
 
 .day.tip-today { padding-bottom: 14px; }
 .tip-today .tip-line { padding: 8px 0 10px; }
+.tip-today b { color: var(--ink); }
 .day .tip-day { display: grid; }
 .lines + .tip-day { border-top: 1px solid color-mix(in srgb, var(--ink) 14%, transparent); }
 .day .tip-day .tip-line { padding: 9px 0 0; font-size: 16px; color: var(--ink); }

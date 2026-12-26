@@ -91,7 +91,7 @@ export function tipsOn(screen, place, redraw) {
     }
     return h('div', { class: 'tip-choices' },
       QUICK.map(pay => h('button', { class: 'tip-coin', 'aria-label': money(pay), 'aria-pressed': entry && String(entry.pay === pay), onclick: tap(() => onSave(pay)) }, String(pay))),
-      h('button', { class: 'tip-other', onclick: type }, 'Інша сума'),
+      h('button', { class: 'tip-other', onclick: tap(type) }, 'Інша сума'),
       entry && h('button', { class: 'tip-remove', onclick: tap(onRemove) }, 'Видалити'));
   }
 
@@ -101,7 +101,7 @@ export function tipsOn(screen, place, redraw) {
     const sheet = h('dialog', { class: 'tip-sheet', 'aria-labelledby': 'tip-title' },
       h('h2', { id: 'tip-title' }, entry ? `Чайові ${money(entry.pay)}` : 'Чайові'),
       h('p', {}, dayText(date, today)), inside,
-      h('button', { class: 'quiet', onclick: () => sheet.close() }, 'Закрити'));
+      h('button', { class: 'quiet', onclick: tap(() => sheet.close()) }, 'Закрити'));
     const draw = isTyping => inside.replaceChildren(choices({ entry, isTyping }, {
       onSave: pay => { sheet.close(); save(wanted, pay); },
       onRemove: () => { sheet.close(); remove(wanted); },
@@ -109,7 +109,7 @@ export function tipsOn(screen, place, redraw) {
     }));
     draw(false);
     const stop = aboveKeyboard(hidden => sheet.style.setProperty('--keyboard', `${hidden}px`));
-    sheet.addEventListener('click', event => event.target === sheet && sheet.close());
+    sheet.addEventListener('click', event => event.target === sheet && tap(() => sheet.close())());
     sheet.addEventListener('close', () => { stop(); sheet.remove(); });
     document.body.append(sheet);
     sheet.showModal();
@@ -120,7 +120,7 @@ export function tipsOn(screen, place, redraw) {
     const { entry, date } = editing;
     const el = h('div', { class: 'tip-edit' },
       h('header', {}, h('strong', {}, `${entry ? `Чайові ${money(entry.pay)}` : 'Чайові'} ${dayText(date, today)}`),
-        h('button', { class: 'icon-button', 'aria-label': 'Закрити', onclick: close }, icon('cross'))),
+        h('button', { class: 'icon-button', 'aria-label': 'Закрити', onclick: tap(close) }, icon('cross'))),
       choices(editing, {
         onSave: pay => save(editing, pay), onRemove: () => remove(editing),
         type: () => { editing.isTyping = true; redraw(); screen.querySelector('.tip-own input').focus(); },
@@ -177,12 +177,12 @@ export function tipsOn(screen, place, redraw) {
       const { today, isThisMonth, month } = view;
       const tips = ofMonth(view);
       const thisDay = between(today, today);
-      const days = view.days.find(day => day.date === today);
+      const day = view.days.find(({ date }) => date === today);
       const monday = mondayOf(today);
       const isWeekKnown = monday === mondayOf(view.lastDay);
       // [name, tips, with the pay of GBar if that is there]
       const rows = [
-        isThisMonth && ['Сьогодні', sum(thisDay), days.kind === 'worked' && days.pay],
+        isThisMonth && ['Сьогодні', sum(thisDay), day.kind === 'worked' && day.pay],
         isThisMonth && ['Цього тижня', ofWeek(monday), isWeekKnown && !view.week.isEmpty && view.week.pay],
         [capital(monthName(month)), tips, !view.total.isEmpty && view.total.pay],
       ].filter(row => row && row[1] > 0);
