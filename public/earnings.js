@@ -8,6 +8,8 @@ const TOP_SOURCES = 5;
 const FLIGHT_MS = 300;
 /** An older month mostly comes sooner than this; then nothing flickers. */
 const WAIT_MS = 300;
+/** After a finger is lifted its tap still has to arrive, and the page may glide on. */
+const AFTER_TOUCH_MS = 1000;
 
 /** Of today or this month, which may still bring some. */
 const NO_PAY_YET = 'Поки без сум';
@@ -43,6 +45,10 @@ export async function showEarnings(root, { load, loadMonth, onBack, from }) {
   let shownKey;
   let turn = 0;
   let goBack = onBack;
+  /** Until then a finger is on the screen, and a refresh must not replace what is under it. */
+  let touchedUntil = 0;
+  screen.addEventListener('touchstart', () => (touchedUntil = Infinity), { passive: true });
+  for (const type of ['touchend', 'touchcancel']) screen.addEventListener(type, () => (touchedUntil = performance.now() + AFTER_TOUCH_MS));
 
   function head(name, text, backLabel, onArrow, hasNow = false) {
     title.textContent = name;
@@ -55,8 +61,10 @@ export async function showEarnings(root, { load, loadMonth, onBack, from }) {
   head('Заробіток', '', 'Назад до розкладу', onBack);
 
   function draw(move) {
+    // The rows of a month come from one place: the answer, or `older` for a month that is not in it.
+    const others = month && !isRecent(data, month) ? older.get(month) ?? [] : [];
     // `now` is sent only by the preview.
-    const view = figures({ ...data, rows: [...data.rows, ...(older.get(month) ?? [])] }, data.now ? new Date(data.now) : new Date(), month);
+    const view = figures({ ...data, rows: [...data.rows, ...others] }, data.now ? new Date(data.now) : new Date(), month);
     const key = JSON.stringify([view, isWall]);
     if (key === shownKey) return;
     shownKey = key;
@@ -70,7 +78,7 @@ export async function showEarnings(root, { load, loadMonth, onBack, from }) {
     const top = !move ? body.querySelector('.scroll')?.scrollTop : isWall ? wallTop : 0;
     screen.dataset.move = move ?? '';
     const scroll = h('div', { class: 'scroll' }, isWall ? yearsWall(view) : page(view, opened));
-    body.replaceChildren(...[!isWall && lateNotice(view), scroll, !isWall && monthsBar(view, () => openWall('wall'))].filter(Boolean));
+    fill(...[!isWall && lateNotice(view), scroll, !isWall && monthsBar(view, () => openWall('wall'))].filter(Boolean));
     if (top) scroll.scrollTop = top;
   }
 
@@ -108,7 +116,13 @@ export async function showEarnings(root, { load, loadMonth, onBack, from }) {
 
   function message(element) {
     shownKey = undefined;
-    body.replaceChildren(element);
+    fill(element);
+  }
+
+  function fill(...children) {
+    body.replaceChildren(...children);
+    // A finger on something that is gone never says that it was lifted.
+    touchedUntil = 0;
   }
 
   async function open(start) {
@@ -140,8 +154,8 @@ export async function showEarnings(root, { load, loadMonth, onBack, from }) {
       if (month && isRecent(data, month)) older.set(month, data.rows.filter(row => row.date.startsWith(month)));
       data = answer;
     }
-    // Not over a message, and not over a month that is being asked for.
-    if (screen.isConnected && shownKey) draw();
+    // Not over a message, and not over a month that is being asked for. Under a finger the next refresh draws it.
+    if (screen.isConnected && shownKey && performance.now() >= touchedUntil) draw();
   };
   await open(from);
 }

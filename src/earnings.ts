@@ -66,6 +66,7 @@ export class EarningsReader {
   private async readAfterVisit(now: Date): Promise<void> {
     try {
       await this.read(now);
+      this.attempts.worked();
     } catch (error) {
       console.error('Could not read the earnings after a visit:', errorText(error));
     }

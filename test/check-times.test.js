@@ -134,8 +134,10 @@ describe('check times', { concurrency: 8 }, () => {
     box.gbar.salary.push({ date: DAY, service: 'Денний ТОП', pay: 100 });
     const notifier = await box.started();
     await box.at(notifier, '12:05');
+    // Two visits were waiting, so one more look.
     await box.at(notifier, '12:10');
-    assert.equal(box.gbar.salaryAsked.length, asked + 1);
+    await box.at(notifier, '12:15');
+    assert.equal(box.gbar.salaryAsked.length, asked + 2);
     assert.deepEqual(box.kinds(), []);
     assert.deepEqual(box.hers(), []);
     // The greeting to the test chat that every start sends.

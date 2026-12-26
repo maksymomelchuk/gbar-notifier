@@ -215,7 +215,7 @@ async function day({ gbar, at }, from, to, finishedAt, before = () => {}) {
 }
 const EVENING = '20:00';
 
-check('a finished visit is read at once, two in one check with one request, and the evening stays', async context => {
+check('a finished visit is read at once, two in one check cost one request and one more to be sure, and the evening stays', async context => {
   const { box, gbar, saved, alerts, log } = context;
   usual(saved);
   gbar.salary = [paid('2026-12-24')];
@@ -223,10 +223,38 @@ check('a finished visit is read at once, two in one check with one request, and 
   const asked = await day(context, '10:00', '21:30', { 1: '11:35', 2: '13:05', 3: '13:05' }, time => {
     for (let i = 0; i < (pay[time] ?? 0); i++) gbar.salary.push(paid('2026-12-25', 4321));
   });
-  assert.deepEqual(asked, ['11:35', '13:05', EVENING]);
+  assert.deepEqual(asked, ['11:35', '13:05', '13:10', EVENING]);
   assert.equal(box.readData('earnings.json').rows.length, 4);
   assert.deepEqual(alerts, []);
   assert.doesNotMatch(log.join(), /4321|Вечірній/);
+});
+
+check('of two visits only one is paid: the next check reads once more, also after a restart', async context => {
+  const { box, gbar, saved, restart } = context;
+  usual(saved);
+  gbar.salary = [paid('2026-12-24')];
+  const pay = ['11:35', '11:40', '14:15', '14:20'];
+  const finished = { 1: '11:35', 2: '11:35', 3: '14:00', 4: '14:10' };
+  const asked = await day(context, '10:00', '15:00', finished, time => {
+    if (pay.includes(time)) gbar.salary.push(paid('2026-12-25'));
+    if (time === '11:40') restart();
+  });
+  assert.deepEqual(asked, ['11:35', '11:40', '14:00', '14:05', '14:10', '14:15', '14:20']);
+  assert.equal(box.readData('earnings.json').rows.length, 5);
+});
+
+check('a good reading after a visit ends the trouble of the evening: the next one is told again', async context => {
+  const { gbar, saved, alerts, checks } = context;
+  usual(saved);
+  gbar.salary = [paid('2026-12-24'), paid('2026-12-25')];
+  gbar.salaryPage = () => ({ total: 9876 });
+  assert.deepEqual(await day(context, '20:00', '20:25', { 1: '20:15' }, time => {
+    if (time === '20:15') gbar.salaryPage = undefined;
+  }), ['20:00', '20:15']);
+  assert.equal(alerts.length, 1);
+  gbar.salaryPage = () => ({ total: 9876 });
+  assert.equal((await checks('2026-12-26T18:00:00Z', 20)).length, 3);
+  assert.equal(alerts.length, 2);
 });
 
 check('pay that comes 15 minutes after the mark is found then, and pay that never comes costs five requests', async context => {
