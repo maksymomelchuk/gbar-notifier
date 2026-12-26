@@ -149,4 +149,4 @@ function createPhone(app, address = '10.0.0.1') {
   };
 }
 
-module.exports = { createBox, createPhone, until, sleep };
+module.exports = { CHROME, createBox, createPhone, until, sleep };

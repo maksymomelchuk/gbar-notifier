@@ -1,9 +1,13 @@
 // The schedule screen: a row of 8 days on top and one day below, swiped left and right.
 import {
-  h, icon, tag, kyiv, daysBetween, dayAndMonth, weekday, weekdayShort, capital, dayName, countLabel, active, age,
+  h, icon, tag, CHANGE_LABELS, kyiv, daysBetween, dayAndMonth, weekday, weekdayShort, capital, dayName, countLabel, active, age,
   placed, focusOf, utc, minutes, whenText, isLate,
 } from './kit.js';
 import { dayPage } from './day.js';
+import { hiddenChanges, hideChange, forgetOldChanges } from './hidden-changes.js';
+
+/** After a × the chips move up, so a second tap at once would hit something she didn't aim at. */
+const AFTER_HIDING_MS = 400;
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 let selectedDate;
@@ -14,8 +18,9 @@ let timer;
 let target;
 /** What is on screen: `key` tells whether new data would look any different. */
 let shown = {};
-
-const signature = (b, date) => [date, b.client, b.start, b.change.kind].join('|');
+/** Draws again what `showSchedule` was last asked to show. */
+let redraw;
+let ignoreTapsUntil = 0;
 
 /** Opens a day, and a booking on it: at once if the schedule is on screen, otherwise when it is drawn. */
 export function openDay(date, bookingId) {
@@ -34,15 +39,26 @@ function followTarget() {
   shown.view.goTo(day?.date ?? today, day && byId(day), true);
 }
 
+/** The day as it will be once the server drops these changes. */
+const withoutHidden = (day, hidden) => ({
+  ...day,
+  bookings: day.bookings.flatMap(b => {
+    if (!hidden.has(b.change?.seq)) return b;
+    return b.change.kind === 'cancelled' ? [] : { ...b, change: undefined };
+  }),
+});
+
 function buildView(schedule, status, now) {
   const { date: today, time } = kyiv(now);
+  const hidden = hiddenChanges();
   // A saved schedule may start on an earlier day.
-  const days = schedule.days.filter(day => day.date >= today);
+  const days = schedule.days.filter(day => day.date >= today).map(day => withoutHidden(day, hidden));
   if (days[0]?.date !== today) return;
 
   const focus = focusOf(days[0], time);
   return {
     now, today, time, days, status, focus,
+    changes: days.flatMap(day => day.bookings.filter(b => b.change).map(b => ({ b, date: day.date }))),
     past: new Set(placed(days[0]).filter(i => i.to <= minutes(time)).map(i => i.booking)),
     updatedAt: new Date(schedule.updatedAt),
     isLate: isLate(schedule, now),
@@ -57,6 +73,8 @@ function buildView(schedule, status, now) {
  */
 export function showSchedule(root, { schedule, status, offset = 0, onSettings, onEarnings, onNoData }) {
   clearInterval(timer);
+  // Only the server knows which changes are over; a saved schedule may still show old ones.
+  if (status === 'fresh') forgetOldChanges(schedule);
 
   const draw = () => {
     const view = buildView(schedule, status, new Date(Date.now() + offset));
@@ -69,6 +87,7 @@ export function showSchedule(root, { schedule, status, offset = 0, onSettings, o
     if (status === 'fresh' || status === 'offline') target = undefined;
   };
 
+  redraw = draw;
   draw();
   timer = setInterval(() => {
     const shell = root.querySelector('.shell');
@@ -78,18 +97,39 @@ export function showSchedule(root, { schedule, status, offset = 0, onSettings, o
   }, 5000);
 }
 
+/** Resolves when no day is on its way: drawing anew would stop it halfway. */
+export async function swipeEnded() {
+  while (shown.shell?.isConnected && shown.shell.dataset.moving) await new Promise(resolve => setTimeout(resolve, 100));
+}
+
+/** She tapped × on the chip at `index`. */
+async function hide(seq, index, byKeyboard) {
+  hideChange(seq);
+  ignoreTapsUntil = Infinity;
+  await swipeEnded();
+  const isOpen = shown.shell.isConnected;
+  if (isOpen) redraw();
+  ignoreTapsUntil = performance.now() + AFTER_HIDING_MS;
+  if (!isOpen) return;
+  // The × that took its place, or the one before; without chips the chosen day right above.
+  const others = shown.shell.querySelectorAll('.change .hide');
+  const next = others[Math.min(index, others.length - 1)] ?? shown.shell.querySelector('.days [aria-pressed=true]');
+  next.focus({ preventScroll: !byKeyboard, focusVisible: byKeyboard });
+}
+
 function render(root, view, onSettings, onEarnings) {
   const { days, today } = view;
   if (!days.some(day => day.date === selectedDate)) selectedDate = today;
 
   const known = seen;
-  seen = new Set(days.flatMap(day => day.bookings.filter(b => b.change).map(b => signature(b, day.date))));
-  view.arrived = (booking, date) =>
-    Boolean(known && booking.change && !known.has(signature(booking, date)));
+  seen = new Set(view.changes.map(({ b }) => b.change.seq));
+  view.arrived = booking => Boolean(known && booking.change && !known.has(booking.change.seq));
 
   const old = root.querySelector('.shell');
   const scrolled = new Map([...(old?.querySelectorAll('.page') ?? [])].map(p => [p.dataset.date, p.scrollTop]));
-  const stripLeft = old?.querySelector('.changes')?.scrollLeft;
+  const oldStrip = old?.querySelector('.changes');
+  const stripLeft = oldStrip?.scrollLeft;
+  const stripHeight = oldStrip?.offsetHeight;
 
   const title = h('h1', {});
   const subtitle = h('p', {});
@@ -110,6 +150,7 @@ function render(root, view, onSettings, onEarnings) {
     freshness(view),
     strip,
     flow);
+  shell.addEventListener('click', event => performance.now() < ignoreTapsUntil && event.stopPropagation(), true);
 
   const buttons = [...picker.querySelectorAll('button')];
   const pages = [...flow.children];
@@ -170,6 +211,8 @@ function render(root, view, onSettings, onEarnings) {
   if (strip) {
     const arrived = strip.querySelector('.arrived');
     strip.scrollLeft = arrived ? arrived.offsetLeft - strip.offsetLeft - 20 : stripLeft ?? 0;
+  } else if (stripHeight && !calm.matches) {
+    flow.animate([{ transform: `translateY(${stripHeight}px)` }, {}], { duration: 250, easing: 'ease-out' });
   }
   return shell;
 }
@@ -196,7 +239,7 @@ function dayButton(day, view) {
   const changed = day.bookings.some(b => b.change);
   return h('button', {
     class: [day.date === view.today && 'today', changed && 'has-change',
-      day.bookings.some(b => view.arrived(b, day.date)) && 'arrived'].filter(Boolean).join(' '),
+      day.bookings.some(view.arrived) && 'arrived'].filter(Boolean).join(' '),
     'aria-label': `${dayName(day.date, view.today)}, ${dayAndMonth(day.date)}, ${countLabel(count)}${changed ? ', є зміни' : ''}`,
     onclick: () => view.goTo(day.date),
   },
@@ -221,12 +264,18 @@ function freshness(view) {
   return text && h('p', { class: 'notice', role: 'status' }, h('strong', {}, `${text[0]} `), text[1]);
 }
 
-/** Every recent change, one tap away from its booking. */
+/** Every recent change, one tap away from its booking, and a × to hide it on this phone. */
 function changesStrip(view) {
-  const changes = view.days.flatMap(day => day.bookings.filter(b => b.change).map(b => ({ b, date: day.date })));
-  if (!changes.length) return;
-  return h('div', { class: 'changes', role: 'group', 'aria-label': 'Останні зміни' }, changes.map(({ b, date }) =>
-    h('button', { class: `change${view.arrived(b, date) ? ' arrived' : ''}`, onclick: () => view.goTo(date, b) },
-      tag(b.change.kind),
-      h('span', {}, `${date === view.today ? '' : `${weekdayShort(date)} `}${b.start} ${b.client.split(' ')[0]}`))));
+  if (!view.changes.length) return;
+  return h('div', { class: 'changes', role: 'group', 'aria-label': 'Останні зміни' }, view.changes.map(({ b, date }, index) => {
+    const { kind, seq } = b.change;
+    const text = `${date === view.today ? '' : `${weekdayShort(date)} `}${b.start} ${b.client.split(' ')[0]}`;
+    return h('div', { class: `change${view.arrived(b) ? ' arrived' : ''}` },
+      h('button', { class: 'open', onclick: () => view.goTo(date, b) }, tag(kind), h('span', {}, text)),
+      // A schedule saved before changes had numbers has none.
+      seq && h('button', {
+        class: 'hide', 'aria-label': `Сховати: ${CHANGE_LABELS[kind]}, ${text}`,
+        onclick: event => hide(seq, index, event.detail === 0),
+      }, icon('cross')));
+  }));
 }

@@ -22,12 +22,12 @@ export function buildSchedule(file: ScheduleFile, now: Date = new Date()): Sched
     const bookings = day.bookings.map(booking => {
       const change = latest.get(booking.id);
       return change && change.kind !== 'cancelled'
-        ? { ...booking, change: { kind: change.kind, was: change.was } }
+        ? { ...booking, change: { kind: change.kind, seq: change.seq, was: change.was } }
         : booking;
     });
     for (const change of latest.values()) {
       if (change.kind === 'cancelled' && change.date === date && !day.bookings.some(b => b.id === change.booking.id)) {
-        bookings.push({ ...change.booking, change: { kind: 'cancelled' } });
+        bookings.push({ ...change.booking, change: { kind: 'cancelled', seq: change.seq } });
       }
     }
     days.push({ date, bookings: bookings.sort(byStart) });

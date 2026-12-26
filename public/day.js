@@ -24,7 +24,7 @@ function row(booking, order, day, view) {
   // Beside the name only, so that a long service gets the whole width.
   const besideName = kind && booking.service;
   const el = h('li', {
-    class: ['booking', kind, when, view.arrived(booking, day.date) && 'arrived'].filter(Boolean).join(' '),
+    class: ['booking', kind, when, view.arrived(booking) && 'arrived'].filter(Boolean).join(' '),
     'data-booking': booking.id,
   },
     h('div', { class: 'time' },

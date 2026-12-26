@@ -12,6 +12,8 @@ export interface ScheduleBooking {
   /** Recent change, kept on the booking for a day. Cancelled bookings stay listed that long. */
   change?: {
     kind: ChangeKind;
+    /** Every change has its own, so a booking that changes twice has two different ones. */
+    seq: number;
     was?: { date: string; start: string };
   };
 }

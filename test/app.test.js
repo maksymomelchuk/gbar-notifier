@@ -329,10 +329,10 @@ describe('app', { concurrency: 8 }, () => {
       changedBookings: [{ before: booking(2, '2026-12-25', '12:00 - 13:00'), after: box.days['2026-12-26'][0] }],
     });
     const { days } = (await phone.get('/api/schedule')).json;
-    assert.deepEqual(days[0].bookings, [{ id: '1', start: '10:00', end: '11:30', client: 'Клієнтка 1', change: { kind: 'cancelled' } }]);
+    assert.deepEqual(days[0].bookings, [{ id: '1', start: '10:00', end: '11:30', client: 'Клієнтка 1', change: { kind: 'cancelled', seq: Date.parse(NOW) } }]);
     assert.deepEqual(days[1].bookings.map(b => [b.id, b.change]), [
       ['3', undefined],
-      ['2', { kind: 'changed', was: { date: '2026-12-25', start: '12:00' } }],
+      ['2', { kind: 'changed', seq: Date.parse(NOW) + 1, was: { date: '2026-12-25', start: '12:00' } }],
     ]);
     box.setClock('2026-12-25T22:30:00Z');
     await sleep(200);
@@ -452,7 +452,7 @@ describe('app', { concurrency: 8 }, () => {
     let app = await box.startApp();
     const build = async () => JSON.parse((await (await fetch(`${app.url}/sw.js`)).text()).match(/BUILD = (.+);/)[1]);
     const before = await build();
-    for (const file of ['/', '/app.js', '/app.css', '/device.js', '/schedule.js', '/day.js', '/kit.js', '/earnings.js', '/earnings.css', '/fonts/unbounded-cyrillic.woff2', '/fonts/unbounded-latin.woff2']) assert.ok(before.files.includes(file), file);
+    for (const file of ['/', '/app.js', '/app.css', '/device.js', '/schedule.js', '/theme.js', '/hidden-changes.js', '/day.js', '/kit.js', '/earnings.js', '/earnings.css', '/fonts/unbounded-cyrillic.woff2', '/fonts/unbounded-latin.woff2']) assert.ok(before.files.includes(file), file);
     for (const file of before.files) assert.equal((await fetch(app.url + file)).status, 200, file);
     assert.equal((await fetch(`${app.url}/fonts/unbounded-latin.woff2`)).headers.get('content-type'), 'font/woff2');
     await app.stop();

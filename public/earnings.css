@@ -5,7 +5,7 @@
 .earn-open .hryvnia { display: grid; place-items: center; width: 26px; height: 26px; border: 2px solid; border-radius: 50%; font-size: 13px; }
 
 .earn { --column: #8d86dc; --column-chosen: var(--blue); --coin: min(74vw, 42dvh, 320px); }
-@media (prefers-color-scheme: dark) { .earn { --column: #6f83f3; --column-chosen: var(--pink); } }
+[data-theme='dark'] .earn { --column: #6f83f3; --column-chosen: var(--pink); }
 .earn .top { padding-left: 8px; }
 .earn .top .icon-button { margin: 0; }
 .earn .top p { min-height: 1.3em; }
@@ -105,7 +105,7 @@
   /* A card of the same colour may pass under it. */
   box-shadow: 0 0 0 4px var(--pink);
 }
-@media (prefers-color-scheme: dark) { .months-bar { box-shadow: 0 0 0 4px #091973; } }
+[data-theme='dark'] .months-bar { box-shadow: 0 0 0 4px #091973; }
 .months-bar button { min-height: 56px; }
 .months-bar svg { width: 18px; height: 18px; }
 .months-bar .before, .months-bar .after { display: flex; align-items: center; gap: 3px; padding: 0 10px; color: var(--on-next-soft); }
