@@ -140,6 +140,8 @@ Adding the same name again replaces the password. Send the password to the phone
 3. Settings, "Перевірити": a test notification must arrive.
 4. Widget, optional: install Scriptable, then Settings, "Копіювати", paste into a new script, add a small or medium Scriptable widget and choose the script. iOS refreshes a widget when it wants, usually every 15 minutes or more, so it may follow a change between light and dark late.
 
+Two things are kept on the phone only: light or dark (Settings, "Тема") and the changes hidden with ×. The picture at the launch of the app is always light and the widget follows the iPhone, whatever is chosen in the app.
+
 ## 6. After about a week: stop her Telegram messages
 
 Add `TELEGRAM_BOOKINGS=off` to `.env`, then `pm2 restart gbar-notifier`. Alerts still go to `TEST_TELEGRAM_CHAT_ID`. To turn the messages back on, remove the line and restart.

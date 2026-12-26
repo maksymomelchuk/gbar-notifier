@@ -6,7 +6,7 @@ const MONTHS = [
   'січня', 'лютого', 'березня', 'квітня', 'травня', 'червня',
   'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня',
 ];
-const CHANGE_LABELS = { new: 'Новий', changed: 'Змінено', cancelled: 'Скасовано' };
+export const CHANGE_LABELS = { new: 'Новий', changed: 'Змінено', cancelled: 'Скасовано' };
 // Assumed length, in minutes, of a booking without an end time.
 const UNKNOWN_LENGTH = 60;
 

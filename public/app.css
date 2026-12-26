@@ -1,10 +1,11 @@
-/* «Афіша»: the app icon opened to full screen. Structure first, then the look. */
+/* «Афіша»: the app icon opened to full screen. Structure first, then the look.
+   Dark is only ever `data-theme` here; theme.js decides when. */
 @font-face { font-family: Unbounded; src: url(/fonts/unbounded-cyrillic.woff2) format('woff2'); font-weight: 200 900; font-display: block; unicode-range: U+0301, U+0400-045F, U+0490-0491, U+2116; }
 @font-face { font-family: Unbounded; src: url(/fonts/unbounded-hryvnia.woff2) format('woff2'); font-weight: 200 900; font-display: block; unicode-range: U+20B4; }
 @font-face { font-family: Unbounded; src: url(/fonts/unbounded-latin.woff2) format('woff2'); font-weight: 200 900; font-display: block; unicode-range: U+0000-00FF, U+02BB-02BC, U+2000-206F, U+2212; }
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --display: Unbounded, system-ui, sans-serif;
   --radius: 22px;
   --below: env(safe-area-inset-bottom);
@@ -35,27 +36,26 @@
   --on-next-soft: #ffd3e8;
   --fill: #ffe0ef;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    /* At night the two swap places: the page goes dark, the disc turns blue and glows. */
-    --bg: #050818;
-    --surface: #131a3d;
-    --field: #6473c4;
-    --muted: #a9b3e6;
-    --sheet: #131a3d;
-    --art: #0f1637;
-    --art-slot: #222c5e;
-    --danger: #ff9f9f;
-    --on-danger: #3d0610;
-    --dome: linear-gradient(#1531d8, #0a1a86 420px, #081360);
-    --ink: #ffffff;
-    --ink-soft: #dbe1ff;
-    --card: rgb(255 255 255 / 0.11);
-    --card-next: var(--pink);
-    --on-next: #0a1566;
-    --on-next-soft: #2b348c;
-    --fill: rgb(253 193 223 / 0.15);
-  }
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  /* At night the two swap places: the page goes dark, the disc turns blue and glows. */
+  --bg: #050818;
+  --surface: #131a3d;
+  --field: #6473c4;
+  --muted: #a9b3e6;
+  --sheet: #131a3d;
+  --art: #0f1637;
+  --art-slot: #222c5e;
+  --danger: #ff9f9f;
+  --on-danger: #3d0610;
+  --dome: linear-gradient(#1531d8, #0a1a86 420px, #081360);
+  --ink: #ffffff;
+  --ink-soft: #dbe1ff;
+  --card: rgb(255 255 255 / 0.11);
+  --card-next: var(--pink);
+  --on-next: #0a1566;
+  --on-next-soft: #2b348c;
+  --fill: rgb(253 193 223 / 0.15);
 }
 
 * { box-sizing: border-box; margin: 0; }
@@ -121,7 +121,11 @@ svg {
   overflow-x: auto; scrollbar-width: none;
 }
 .changes::-webkit-scrollbar { display: none; }
-.change { display: grid; gap: 3px; flex: 1 0 auto; padding: 8px 12px; border-radius: 18px; font-size: 15px; font-weight: 600; text-align: left; white-space: nowrap; }
+.change { display: flex; flex: 1 0 auto; border-radius: 18px; font-size: 15px; font-weight: 600; white-space: nowrap; }
+.change .open { display: grid; gap: 3px; flex: 1; padding: 8px 4px 8px 12px; text-align: left; }
+.change .hide { flex: none; width: 44px; display: grid; place-items: center; }
+/* In a disc, so that it doesn't look like the cross of a cancelled booking. */
+.change .hide svg { box-sizing: content-box; width: 14px; height: 14px; padding: 5px; border-radius: 50%; background: rgb(255 255 255 / 0.15); stroke-width: 2.5; }
 .change .tag { padding: 0; color: var(--pink); }
 .then { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px 16px 15px 20px; border-radius: 26px; text-align: left; }
 .then span { flex: 1; }
@@ -220,6 +224,11 @@ input {
 .row.link { font-weight: 600; color: var(--pink); }
 .row.link.danger { color: var(--danger); }
 .small { padding: 0 16px; border-radius: 22px; background: var(--pink); color: var(--blue); font-weight: 650; font-size: 15px; }
+
+/* The chosen one is a pink pill, like the day in the row of days. */
+.choices { display: flex; gap: 4px; padding: 4px; border-radius: var(--radius); background: var(--surface); }
+.choices button { flex: 1 1 auto; min-height: 48px; padding: 0 8px; border-radius: 18px; font-size: 15px; font-weight: 600; }
+.choices [aria-pressed='true'] { background: var(--pink); color: var(--blue); }
 
 dialog {
   width: min(100% - 20px, 480px); margin: auto auto calc(env(safe-area-inset-bottom) + 10px);
@@ -331,7 +340,7 @@ dialog p { color: var(--muted); margin: 8px 0 14px; }
 .booking.cancelled { background: none; box-shadow: inset 0 0 0 1.5px var(--ink-soft); }
 .booking.cancelled :is(b, strong) { font-weight: 500; color: var(--ink-soft); }
 .booking.cancelled .tag { background: none; color: inherit; padding-inline: 0; }
-@media (prefers-color-scheme: dark) { .booking .tag.new { background: var(--pink); color: #0a1566; } }
+[data-theme='dark'] .booking .tag.new { background: var(--pink); color: #0a1566; }
 
 .arrived.booking { animation: pop 0.7s 0.3s var(--spring) backwards; }
 @keyframes pop { from { transform: scale(0.6); opacity: 0; } }
@@ -343,7 +352,7 @@ dialog p { color: var(--muted); margin: 8px 0 14px; }
 .step h1 { font-size: 27px; font-weight: 650; letter-spacing: -0.045em; line-height: 1.16; }
 .sign-in .logo { width: 220px; height: 220px; border-radius: 50%; margin: -40px 0 -30px -50px; animation: pop 0.7s var(--spring) backwards; }
 /* The icon's own blue would show as a second disc on the dark page. */
-@media (prefers-color-scheme: dark) { .sign-in .logo { width: 120px; height: 120px; margin: 6px 0 10px; } }
+[data-theme='dark'] .sign-in .logo { width: 120px; height: 120px; margin: 6px 0 10px; }
 .group h2 { font-family: inherit; }
 .push-art { background: #fff; }
 .push-art strong { color: #0a1c8f; }
