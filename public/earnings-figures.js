@@ -99,8 +99,12 @@ export function figures(earnings, now, month) {
   const monday = mondayOf(lastDay);
   const weeksAgo = daysBetween(monday, mondayOf(today)) / 7;
 
+  const before = ifShown(monthBefore(month));
+
   return {
-    today, since, month, isThisMonth, before: ifShown(monthBefore(month)), after: ifShown(monthAfter(month)), lastDay, wholeDay, days, best,
+    // On the 1st it belongs to the month before; if that one can't be opened, her tips of yesterday are shown here.
+    alsoTipsOf: isThisMonth && !before ? addDays(today, -1) : undefined,
+    today, since, month, isThisMonth, before, after: ifShown(monthAfter(month)), lastDay, wholeDay, days, best,
     sources: sources.filter(s => s.pay >= 0),
     deductions: sources.filter(s => s.pay < 0),
     total: sum(inMonth),

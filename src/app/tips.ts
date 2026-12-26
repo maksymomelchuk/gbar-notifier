@@ -67,6 +67,11 @@ function writeSafely(file: string, text: string): void {
   fs.rmSync(temporary, { force: true });
   fs.writeFileSync(temporary, text, { mode: 0o600, flush: true });
   fs.renameSync(temporary, file);
+  settle(dir);
+}
+
+/** Without this a file that was just renamed can still be the old one after a power cut. */
+function settle(dir: string): void {
   const folder = fs.openSync(dir, 'r');
   try {
     fs.fsyncSync(folder);
@@ -87,6 +92,8 @@ export class Tips {
   private file: string;
   /** One message is enough until the file can be read again. */
   private isReported = false;
+  /** A write has failed, maybe only at its last step: then the new file is there, but not for certain on the disk. */
+  private isUnsettled = false;
 
   /** The preview has a folder and a clock of its own. */
   constructor(private alert: (text: string) => void, private dir: string = DATA_DIR, private now: () => Date = () => new Date()) {
@@ -160,7 +167,9 @@ export class Tips {
       if ('status' in after) return after;
       if (text !== undefined) this.keepCopy(text);
       const next = before ? tips.map(tip => (tip === before ? after : tip)) : [...tips, after];
+      this.isUnsettled = true;
       writeSafely(this.file, JSON.stringify({ tips: next }, null, 2));
+      this.isUnsettled = false;
       return saved(after);
     });
   }
@@ -193,6 +202,9 @@ export class Tips {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new Unreadable(errorText(error));
     }
     const tips = text === undefined ? [] : parse(text);
+    // Before anything in it is called saved, also to a repeat of the request that failed.
+    if (this.isUnsettled) settle(this.dir);
+    this.isUnsettled = false;
     this.isReported = false;
     return { tips, text };
   }

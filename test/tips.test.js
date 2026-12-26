@@ -186,6 +186,29 @@ describe('tips', { concurrency: 6 }, () => {
     assert.equal((await store.add(add(2, 777))).ok, true);
   });
 
+  check('a write that fails at its last step is not called saved until the disk has it', async box => {
+    const { status, stdout, stderr } = spawnSync(process.execPath, ['--require', path.join(__dirname, 'support/preload.js'), '-e', `
+      const fs = require('fs');
+      const { Tips } = require('./dist/app/tips');
+      const { fsyncSync } = fs;
+      let isBroken = true;
+      let synced = 0;
+      fs.fsyncSync = fd => {
+        if (!fs.fstatSync(fd).isDirectory()) return fsyncSync(fd);
+        if (isBroken) throw new Error('EIO');
+        synced++;
+      };
+      const tips = new Tips(() => {});
+      const add = () => tips.add(${JSON.stringify(add(1))}).status;
+      const said = [add(), fs.existsSync('data/tips.json'), add(), tips.read(null).status];
+      isBroken = false;
+      said.push(add(), synced, add(), synced);
+      console.log(JSON.stringify(said));
+    `], { cwd: box.dir, encoding: 'utf-8', env: { PATH: process.env.PATH, FAKE_NOW: NOW } });
+    assert.equal(status, 0, stderr);
+    assert.deepEqual(JSON.parse(stdout.trim().split('\n').at(-1)), [500, true, 500, 500, 200, 1, 200, 1]);
+  });
+
   check('an unreadable file is never "no tips", never overwritten and not quoted in the log', async (box, app) => {
     const phone = await signedInPhone(box, app);
     const { store, pays } = await storeOn(phone);
@@ -245,7 +268,10 @@ describe('tips', { concurrency: 6 }, () => {
     fs.writeFileSync(box.data(FILE), 'broken');
     const guide = fs.readFileSync(path.join(__dirname, '../docs/server.md'), 'utf-8').split('## Bring back the tips')[1].match(/```bash\n([\s\S]*?)```/)[1];
     const commands = guide.replace('cd /root/gbar-notifier', `cd '${box.dir}'`).replace('tips-2026-12-25.json', 'tips-2027-01-27.json');
-    assert.equal(spawnSync('bash', ['-ec', commands]).status, 0);
+    // Only the app stands still, and only until the copy is in its place.
+    const steps = commands.trim().split('\n');
+    assert.deepEqual([steps[1], steps.at(-1), commands.match(/pm2/g).length], ['pm2 stop gbar-app', 'pm2 start gbar-app', 2]);
+    assert.equal(spawnSync('bash', ['-ec', `pm2() { :; }\n${commands}`]).status, 0);
     // The first one, and two on each of the 32 days before.
     assert.equal(box.readData(FILE).tips.length, 65);
     assert.equal(fs.statSync(box.data(FILE)).mode & 0o777, 0o600);
@@ -352,27 +378,53 @@ describe('tips', { concurrency: 6 }, () => {
     assert.deepEqual([pays(), await box.pays(phone)], [[170], [170]]);
   });
 
-  check('the phone: the id of an entry that may have been saved is used again until a reading tells', async (box, app) => {
+  check('the phone: the same sum again after a lost answer is a new try, until a reading tells; another sum is another entry', async (box, app) => {
     const phone = await signedInPhone(box, app);
     const { store, line } = await storeOn(phone);
-    const fail = async date => {
+    const tip = (pay, date) => ({ id: store.newId(), date, pay });
+    const lose = async lost => {
       line.answers = false;
-      const tip = { ...add(1), id: store.newId(), date };
-      await store.add(tip);
+      assert.deepEqual(await store.add(lost), { ok: false, reason: 'offline' });
       line.answers = true;
-      return tip.id;
     };
-    const id = await fail('2026-10-05');
-    assert.equal(store.newId(), id);
+    const saved = async () => [await box.pays(phone, '2026-10'), await box.pays(phone)];
+    await lose(tip(100, '2026-10-05'));
     // Not the months of that entry.
     await store.read();
-    assert.equal(store.newId(), id);
-    await store.read('2026-10');
-    assert.notEqual(store.newId(), id);
-    const next = await fail('2026-12-24');
-    assert.equal((await store.add({ ...add(1), id: next })).ok, true);
-    assert.notEqual(store.newId(), next);
-    assert.deepEqual([await box.pays(phone, '2026-10'), await box.pays(phone)], [[100], [100]]);
+    assert.equal(store.isUnsure(), true);
+    // Two of them at once, and neither is overwritten by a third.
+    await lose(tip(70, '2026-12-24'));
+    assert.equal((await store.add(tip(50, '2026-12-24'))).ok, true);
+    assert.deepEqual(await saved(), [[100], [70, 50]]);
+    // Both are tried again. The second one also gets lost again, and is then corrected in the same sheet.
+    assert.equal((await store.add(tip(100, '2026-10-05'))).ok, true);
+    const again = tip(70, '2026-12-24');
+    await lose(again);
+    assert.equal((await store.add({ ...again, pay: 75 })).ok, true);
+    assert.deepEqual([await saved(), store.isUnsure()], [[[100], [75, 50]], false]);
+    // A reading while the sheet is open: she hasn't seen it on the page, so it is still a new try.
+    await lose(tip(30, '2026-12-24'));
+    const open = tip(30, '2026-12-24');
+    await store.read();
+    assert.equal(store.isUnsure(), false);
+    assert.equal((await store.add(open)).ok, true);
+    assert.deepEqual(await saved(), [[100], [75, 50, 30]]);
+    // Now she has seen it: the same sum is one more.
+    assert.equal((await store.add(tip(30, '2026-12-24'))).ok, true);
+    assert.deepEqual(await saved(), [[100], [75, 50, 30, 30]]);
+  });
+
+  it('the phone: an older reading that arrives late does not replace a newer one', async () => {
+    const { createTips } = await import('../public/tips-store.js');
+    const waiting = [];
+    const store = createTips(() => new Promise(resolve => waiting.push(resolve)));
+    const answer = pay => ({ status: 200, json: { from: '2026-11-01', to: '2026-12-31', tips: [add(1, pay)] } });
+    const readings = [store.read(), store.read()];
+    waiting[1](answer(200));
+    await readings[1];
+    waiting[0](answer(100));
+    assert.deepEqual(await readings[0], { ok: true });
+    assert.deepEqual(store.list(), [add(1, 200)]);
   });
 
   check('the phone: a refresh that overlaps with a change does not hide it', async (box, app) => {

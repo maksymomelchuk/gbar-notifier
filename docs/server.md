@@ -160,20 +160,22 @@ Add `TELEGRAM_BOOKINGS=off` to `.env`, then `pm2 restart gbar-notifier`. Alerts 
 
 `schedule.json` is what the app shows. `app.json` holds sessions, push subscriptions and keys. `phones.json` holds password hashes. `session.json` is the GBar session. `services.json` holds the service of each booking; if it is lost, it is read again. `earnings.json` holds her pay by day and service, without clients; if it is lost, it is read again after the next visit, in the evening, or soon after a restart of the notifier. `finished-visits.json` holds the booking numbers of today's visits that were already looked up there. `earnings-months.json` holds the same for the months before; if it is lost, they are read again within half an hour. To read one old month again, delete it from that file and restart the notifier. `bookings.json` and `watched-dates.json` are the notifier's memory.
 
-`tips.json` holds the tips she types in, with the deleted ones marked `deletedAt`. **They exist nowhere else.** No file means no tips yet. If the file can't be read, the app leaves it alone and says in the app that the tips could not be loaded, while the earnings stay. Maksym's test chat gets one message, "Файл чайових data/tips.json не читається", without sums, and one more only after a restart of the app or if it breaks again. The reason is in `pm2 logs gbar-app | grep -i tips`. `tips-copies/` holds the last 30 copies of it, one for each day with a change, made before the first change of that day.
+`tips.json` holds the tips she types in, with the deleted ones marked `deletedAt`. **They exist nowhere else.** No file means no tips yet. If the file can't be read, the app leaves it alone and says in the app that the tips could not be loaded, while the earnings stay. A screen that was already open keeps the tips it has read and says of every new one that it was not saved. Maksym's test chat gets one message, "Файл чайових data/tips.json не читається", without sums, and one more only after a restart of the app or if it breaks again. The reason is in `pm2 logs gbar-app | grep -i tips`. `tips-copies/` holds the last 30 copies of it, one for each day with a change, made before the first change of that day.
 
 If `app.json` is lost, every phone has to sign in and turn on notifications again, and the widget script has to be copied again.
 
 ## Bring back the tips
 
-`tips-2026-12-25.json` is how the tips were before the first change on 25 December. What she typed in from then on is not in it, so take the newest copy that is good. Both programs keep running:
+`tips-2026-12-25.json` is how the tips were before the first change on 25 December. What she typed in from then on is not in it, so take the newest copy that is good. Stop the app meanwhile, or a tip she adds between two of these steps is lost; the notifier keeps running:
 
 ```bash
 cd /root/gbar-notifier
+pm2 stop gbar-app
 ls -l data/tips.json data/tips-copies
 cp -p data/tips.json data/tips-before-repair.json      # skip it if the file is missing
 cp -p data/tips-copies/tips-2026-12-25.json data/tips.json.new
-mv -f data/tips.json.new data/tips.json                # in one step, the app never sees half a file
+mv -f data/tips.json.new data/tips.json
+pm2 start gbar-app
 ```
 
 An open app shows them at its next refresh. Entries that are only in `tips-before-repair.json` can still be read there and added by hand. Then delete that file.

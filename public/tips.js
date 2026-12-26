@@ -67,9 +67,12 @@ export function tipsOn(screen, { store, clock, redraw, onSignedOut }) {
   }
   async function undo() {
     clearTimeout(barTimer);
-    bar.firstChild.classList.add('is-busy');
+    const mine = bar.firstChild;
+    mine.classList.add('is-busy');
     const { ok, reason } = await store.undo();
     if (reason === 'signed-out') return leave();
+    // Something newer is said there by now, and its button must not become a new try of this one.
+    if (bar.firstChild !== mine) return redraw();
     if (ok) bar.replaceChildren();
     else if (OUTDATED[reason]) say(OUTDATED[reason]);
     else say('Не вдалося скасувати', true);
@@ -180,7 +183,7 @@ export function tipsOn(screen, { store, clock, redraw, onSignedOut }) {
       sheet.remove();
       redraw();
       fresh = undefined;
-      if (hasFailed) settle();
+      if (hasFailed || store.isUnsure()) settle();
     }
 
     choose(false);

@@ -15,7 +15,7 @@ const EARNINGS = { readAt: '2026-12-25T13:00:00Z', rows: [row('2026-11-10', 5000
 const OLD = { months: { '2026-09': [row('2026-09-05', 800)], '2026-10': [row('2026-10-06', 2000)] }, emptyYear: '2025' };
 
 /** `earnings` false: GBar was never read. */
-function check(name, run, { now = NOW, earnings = EARNINGS, tips = [] } = {}) {
+function check(name, run, { now = NOW, earnings = EARNINGS, old = OLD, tips = [] } = {}) {
   it(name, async () => {
     const box = await createBox({ now });
     let browser;
@@ -25,7 +25,7 @@ function check(name, run, { now = NOW, earnings = EARNINGS, tips = [] } = {}) {
       new ScheduleWriter(() => undefined, box.data('schedule.json'))
         .record(days, { newBookings: [], cancelledBookings: [], changedBookings: [] }, new Date(now));
       if (earnings) fs.writeFileSync(box.data('earnings.json'), JSON.stringify(earnings));
-      fs.writeFileSync(box.data('earnings-months.json'), JSON.stringify(OLD));
+      if (old) fs.writeFileSync(box.data('earnings-months.json'), JSON.stringify(old));
       box.app = await box.startApp();
       box.other = await signedInPhone(box, box.app, 'Другий');
       for (const [i, [date, pay]] of tips.entries()) {
@@ -288,6 +288,55 @@ describe('tips on the screen', { concurrency: 3 }, () => {
     assert.equal(box.saved().length, 3);
   });
 
+  check('not saved and closed, then another sum: both stay', async (phone, box) => {
+    await open(phone);
+    await phone.line('lost');
+    await phone.press('+ Чайові');
+    await phone.press('100 ₴');
+    await phone.reads(/не збережено/);
+    await phone.line('down');
+    await phone.press('Закрити');
+    await phone.press('+ Чайові');
+    await phone.line('');
+    await phone.press('50 ₴');
+    await phone.reads(/Чайові сьогодні 150 ₴/);
+    assert.deepEqual(box.saved(), ['12-25 100', '12-25 50']);
+  });
+
+  check('an undo that ends after the next entry leaves the button of that one alone', async (phone, box) => {
+    await open(phone);
+    await phone.press('+ Чайові');
+    await phone.press('100 ₴');
+    await phone.reads(/Додано 100 ₴/);
+    // The undo gets no answer until the next entry is there.
+    await phone.page.evaluate(() => {
+      const { fetch } = window;
+      window.fetch = (url, options) => (url === '/api/tips/delete'
+        ? new Promise((_, reject) => (window.fail = () => { window.fetch = fetch; reject(new TypeError('timeout')); }))
+        : fetch(url, options));
+    });
+    await phone.press('Скасувати');
+    await phone.press('+ Чайові');
+    await phone.press('50 ₴');
+    await phone.reads(/Додано 50 ₴ Скасувати/);
+    await phone.page.evaluate(() => window.fail());
+    await sleep(200);
+    assert.deepEqual(await phone.part('.tip-bar'), ['Додано 50 ₴ Скасувати']);
+    assert.deepEqual(box.saved(), ['12-25 100', '12-25 50']);
+  });
+
+  check('on the 1st, with no month before to open: the tip for yesterday can still be seen and fixed', async (phone, box) => {
+    await open(phone);
+    await phone.press('+ Чайові');
+    await phone.press('Вчора');
+    await phone.press('50 ₴');
+    await phone.reads(/Чайові за вчора 50 ₴/);
+    await phone.press('Чайові 50 ₴, змінити');
+    await phone.press('100 ₴');
+    await phone.reads(/Чайові за вчора 100 ₴/);
+    assert.deepEqual(box.saved(), ['12-31 100']);
+  }, { now: '2027-01-01T14:00:00Z', earnings: { readAt: '2027-01-01T13:00:00Z', rows: [row('2027-01-01', 300)] }, old: false });
+
   check('two phones: the other one comes at the next refresh, and its change stays', async (phone, box) => {
     await open(phone);
     await phone.press('Чайові 100 ₴, змінити');
@@ -312,10 +361,7 @@ describe('tips on the screen', { concurrency: 3 }, () => {
     await phone.type('13');
     await box.other.post('/api/tips', { id: 'tip-other', date: TODAY, pay: 33 });
     fs.writeFileSync(box.data('earnings.json'), JSON.stringify({ ...EARNINGS, readAt: '2026-12-25T13:55:00Z', rows: [...EARNINGS.rows, row(TODAY, 100)] }));
-    const read = phone.page.waitForResponse(res => res.url().includes('/api/tips'));
-    await phone.refresh();
-    await read;
-    await sleep(300);
+    await phone.page.evaluate(async () => (await import('/earnings.js')).refreshEarnings());
     assert.deepEqual(await phone.page.evaluate(() => [document.querySelector('.tip-input').value, document.activeElement.className, window.before.isConnected]), ['13', 'tip-input', true]);
     await phone.page.keyboard.type('0');
     await phone.press('Закрити');

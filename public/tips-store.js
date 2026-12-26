@@ -36,10 +36,17 @@ export function createTips(ask = askServer) {
   const readMonths = new Set();
   /** What this phone has sent under an id, to know its own entry again after a lost answer. */
   const sent = new Map();
-  /** An entry that may have been saved although no answer came: { id, dates }, until a reading shows what the server has. */
-  let unsure;
+  /** Entries that may have been saved although no answer came, with the dates to look at: id → dates, until a reading shows what the server has. */
+  const unsure = new Map();
+  /** The unsure ones at the moment a new id was given out: what she did not see on the page then. */
+  const unseen = new Map();
+  /** An id given out, and the unsure entry that turned out to be meant. */
+  const meant = new Map();
   /** Grows when a change begins and when it ends: a reading that overlaps with one may lack it. */
   let changes = 0;
+  /** Which reading of a month was asked for last among those that have arrived: an older one brings nothing new. */
+  let readings = 0;
+  const newest = new Map();
   /** Takes the last change back. */
   let takeBack;
 
@@ -79,21 +86,33 @@ export function createTips(ask = askServer) {
     /** All that is known, in the order of adding within what was read together: [{ id, date, pay }]. */
     list: () => [...known.values()],
     hasRead: month => readMonths.has(month),
-    /** For the next entry. One that may have been saved keeps its id, so that a new try can't add a second one. */
-    newId: () => unsure?.id ?? newTipId(),
+    /** For the next entry. */
+    newId() {
+      const id = newTipId();
+      unseen.set(id, [...unsure.keys()]);
+      return id;
+    },
+    /** Whether the server may have an entry that is not in `list()`. */
+    isUnsure: () => unsure.size > 0,
 
     /** This month and the previous one, or an older `month` ("2026-10"). For the first opening and for every refresh. */
     async read(month) {
       for (;;) {
         const before = changes;
+        const reading = ++readings;
         const { ok, reason, json } = await call('GET', `/api/tips${month ? `?month=${month}` : ''}`);
         if (!ok) return { ok, reason };
         if (changes !== before) continue;
+        if (reading < newest.get(month)) return { ok };
+        newest.set(month, reading);
         for (const { id, date } of known.values()) if (date >= json.from && date <= json.to) known.delete(id);
         for (const tip of json.tips) known.set(tip.id, tip);
         for (const end of [json.from, json.to]) readMonths.add(end.slice(0, 7));
-        const unread = unsure?.dates.filter(date => date < json.from || date > json.to);
-        unsure = unread?.length && !known.has(unsure.id) ? { ...unsure, dates: unread } : undefined;
+        for (const [id, dates] of unsure) {
+          const unread = dates.filter(date => date < json.from || date > json.to);
+          if (unread.length && !known.has(id)) unsure.set(id, unread);
+          else unsure.delete(id);
+        }
         return { ok };
       }
     },
@@ -101,8 +120,12 @@ export function createTips(ask = askServer) {
     /**
      * `tip` is { id, date, pay } with an id from newId(). After a failure call it again with the same id, also if she
      * has corrected the sum or the day meanwhile: then the entry that may have been saved is corrected, and there is still one.
+     * Under a new id the same sum on the same day is a new try too, and anything else is another entry beside it.
      */
     async add(tip) {
+      const tried = !sent.has(tip.id) && unseen.get(tip.id)?.find(id => sent.get(id)?.some(old => same(old, tip)));
+      if (tried) meant.set(tip.id, tried);
+      tip = { ...tip, id: meant.get(tip.id) ?? tip.id };
       const earlier = sent.get(tip.id) ?? [];
       sent.set(tip.id, [...earlier, tip]);
       let result = await change('/api/tips', tip, { date: tip.date, pay: tip.pay });
@@ -111,7 +134,8 @@ export function createTips(ask = askServer) {
         result = await sendFix(there, tip.pay, tip.date);
       }
       if (result.ok) sent.delete(tip.id);
-      unsure = result.ok || FINAL.includes(result.reason) ? undefined : { id: tip.id, dates: [...earlier, tip].map(({ date }) => date) };
+      if (result.ok || FINAL.includes(result.reason)) unsure.delete(tip.id);
+      else unsure.set(tip.id, [...earlier, tip].map(({ date }) => date));
       return done(result, () => sendDelete(result.tip));
     },
 
