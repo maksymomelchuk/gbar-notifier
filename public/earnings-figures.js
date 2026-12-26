@@ -24,7 +24,7 @@ const daysIn = month => new Date(Date.UTC(Number(month.slice(0, 4)), Number(mont
 const monthBefore = month => monthOf(addDays(`${month}-01`, -1));
 const monthAfter = month => monthOf(addDays(`${month}-01`, 31));
 const genitive = month => dayAndMonth(`${month}-01`).split(' ')[1];
-const mondayOf = date => addDays(date, -((utc(date).getUTCDay() + 6) % 7));
+export const mondayOf = date => addDays(date, -((utc(date).getUTCDay() + 6) % 7));
 
 export const monthName = month => MONTHS[Number(month.slice(5)) - 1];
 export const fullMonth = month => `${monthName(month)} ${yearOf(month)}`;

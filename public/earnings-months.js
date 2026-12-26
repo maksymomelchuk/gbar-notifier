@@ -11,7 +11,7 @@ export function monthsBar(view, openAll) {
   return h('nav', { class: 'months-bar', 'aria-label': 'Місяці' },
     step(view.before, 'before'),
     h('button', { class: 'all', onclick: openAll }, 'Усі місяці'),
-    step(view.after, 'after'));
+    view.tips?.barButton(view) || step(view.after, 'after'));
 }
 
 /** Every year has the same twelve places, so summers stand under summers. */

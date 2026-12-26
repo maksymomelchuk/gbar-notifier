@@ -37,6 +37,12 @@ const STATES = {
     'earn-no-month': 'Старий місяць не завантажився',
     'earn-offline': 'Немає звʼязку',
   },
+  'Чайові: два варіанти': {
+    'tips-a': 'А: кнопка внизу, під пальцем',
+    'tips-a-new': 'А: ще без чайових',
+    'tips-b': 'Б: окрема картка з чайовими',
+    'tips-b-new': 'Б: ще без чайових',
+  },
   'Перший запуск': {
     install: 'Додати на початковий екран',
     'sign-in': 'Вхід',
@@ -58,6 +64,7 @@ window.PREVIEW = {
   state: params.get('state') ?? '',
   // "13:05" shows the day at that time instead of the real one.
   at: params.get('at') ?? '',
+  tipsPlace: { a: 'bar', b: 'card' }[/^tips-(a|b)/.exec(params.get('state'))?.[1]],
 };
 
 if (window.PREVIEW.state === 'arriving') {

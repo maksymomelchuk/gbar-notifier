@@ -2,6 +2,7 @@
 import { h, icon, weekday, dayAndMonth, capital } from './kit.js';
 import { exactMoney, figures, fullMonth, isRecent, monthName, money, servicesLabel, times } from './earnings-figures.js';
 import { monthsBar, yearsWall } from './earnings-months.js';
+import { tipsOn } from './tips.js';
 
 const TOP_SOURCES = 5;
 /** As long as the coin needs to get from the button to the middle. */
@@ -22,9 +23,9 @@ export const refreshEarnings = () => refreshOpen?.();
 
 /**
  * `load` answers what GET /api/earnings gives, `loadMonth` the rows of an older month, both nothing if that
- * failed. The coin starts at the button `from`.
+ * failed. The coin starts at the button `from`. `tipsPlace` is set only by the preview, see tips.js.
  */
-export async function showEarnings(root, { load, loadMonth, onBack, from }) {
+export async function showEarnings(root, { load, loadMonth, onBack, from, tipsPlace }) {
   const title = h('h1', {});
   const status = h('p', { role: 'status' });
   const body = h('div', { class: 'earn-body' });
@@ -32,6 +33,7 @@ export async function showEarnings(root, { load, loadMonth, onBack, from }) {
   const toNow = h('button', { class: 'to-today', onclick: () => show() }, 'Цей місяць');
   const screen = h('div', { class: 'earn' },
     h('header', { class: 'top' }, back, h('div', { class: 'grow' }, title, status), toNow), body);
+  const tips = tipsPlace && tipsOn(screen, tipsPlace, () => draw());
   let data;
   /** What is open: a month, this one if undefined, or the wall with all of them. */
   let month;
@@ -65,10 +67,11 @@ export async function showEarnings(root, { load, loadMonth, onBack, from }) {
     const others = month && !isRecent(data, month) ? older.get(month) ?? [] : [];
     // `now` is sent only by the preview.
     const view = figures({ ...data, rows: [...data.rows, ...others] }, data.now ? new Date(data.now) : new Date(), month);
-    const key = JSON.stringify([view, isWall]);
+    const key = JSON.stringify([view, isWall, tips?.key]);
     if (key === shownKey) return;
     shownKey = key;
     view.show = show;
+    view.tips = tips;
 
     if (isWall) {
       head('Усі місяці', view.isAllRead ? `З ${dayAndMonth(view.since)} ${view.since.slice(0, 4)}` : 'Решта зʼявиться згодом', 'Назад до цього місяця', () => show());
@@ -84,6 +87,7 @@ export async function showEarnings(root, { load, loadMonth, onBack, from }) {
 
   function openWall(move) {
     turn++;
+    tips?.forget();
     isWall = true;
     draw(move);
   }
@@ -110,6 +114,7 @@ export async function showEarnings(root, { load, loadMonth, onBack, from }) {
     }
     month = wanted;
     opened = {};
+    tips?.forget();
     isWall = false;
     draw('month');
   }
@@ -141,8 +146,10 @@ export async function showEarnings(root, { load, loadMonth, onBack, from }) {
     data = await load();
     await flight;
     if (!screen.isConnected) return;
-    if (data) draw('open');
-    else message(noAnswer(() => open()));
+    if (data) {
+      tips?.start(data.tips);
+      draw('open');
+    } else message(noAnswer(() => open()));
   }
 
   refreshOpen = async () => {
@@ -176,6 +183,7 @@ function page(view, opened) {
   return h('div', { class: 'dome' },
     hero(view),
     view.balance && balance(view.balance),
+    view.tips?.card(view),
     view.isThisMonth && recent(view),
     lastMonthButton(view),
     view.best && chart(view, opened),
@@ -193,14 +201,16 @@ function hero(view) {
     const isNew = view.days[0].date > view.lastDay;
     return h('div', { class: 'hero' },
       h('p', { class: 'big' }, isNew ? `${capital(monthName(view.month))} щойно почався` : view.isThisMonth ? NO_PAY_YET : 'Без сум'),
-      h('p', { class: 'sub' }, isNew ? `Перші суми зʼявляться ${view.todayComes}` : `Цього місяця послуг ${view.isThisMonth ? 'ще ' : ''}не було`));
+      h('p', { class: 'sub' }, isNew ? `Перші суми зʼявляться ${view.todayComes}` : `Цього місяця послуг ${view.isThisMonth ? 'ще ' : ''}не було`),
+      view.tips?.hero(view));
   }
   return h('div', { class: 'hero' },
     h('p', { class: 'label' }, `Нараховано за ${view.span}`),
     h('p', { class: 'total' }, amount(view.total.pay)),
     h('p', { class: 'sub' }, view.ahead
       ? [view.ahead.days && `За ${view.ahead.days} `, h('b', { class: 'whole' }, `${view.ahead.days ? 'на' : 'На'} ${money(view.ahead.more)} більше,`), ' ', h('span', { class: 'whole' }, view.ahead.than)]
-      : view.total.count > 0 && servicesLabel(view.total.count)));
+      : view.total.count > 0 && servicesLabel(view.total.count)),
+    view.tips?.hero(view));
 }
 
 /** The second question after the total: how much of it is still to come. */
@@ -213,13 +223,15 @@ function balance({ kind, pay, paid }) {
 }
 
 function recent(view) {
-  const tile = ({ label, pay, count, isEmpty, isToday }) => h('div', { class: 'tile' },
+  const tile = ({ label, pay, count, isEmpty, isToday }, isWeek) => h('div', { class: 'tile' },
     h('span', {}, label),
     isEmpty ? h('b', {}, isToday ? NO_PAY_YET : 'Вільний день') : amount(pay),
-    count > 0 && h('span', {}, servicesLabel(count)));
+    count > 0 && h('span', {}, servicesLabel(count)),
+    view.tips?.tile(view, { pay, isEmpty }, isWeek));
   const today = view.days.find(day => day.date === view.today);
   return h('div', { class: 'recent' },
-    h('div', { class: 'tiles' }, tile(view.recent), tile(view.week)),
+    h('div', { class: 'tiles' }, tile(view.recent), tile(view.week, true)),
+    view.tips?.today(view),
     today.lines.length > 0 && h('div', { class: 'day' }, h('p', {}, 'Сьогодні по послугах'), linesOf(today.lines)),
     view.todayComes && !view.daysLate && !view.total.isEmpty && h('p', {}, `Сьогоднішні суми зʼявляться ${view.todayComes}`));
 }
@@ -274,9 +286,9 @@ function chart(view, opened) {
     const before = opened.date && chosen;
     pick(index);
     if (chosen === before) return;
-    const { date, lines } = view.days[chosen];
-    opened.date = date;
-    services.replaceChildren(...(lines.length ? [linesOf(lines)] : []));
+    const day = view.days[chosen];
+    opened.date = day.date;
+    services.replaceChildren(...[day.lines.length > 0 && linesOf(day.lines), view.tips?.day(day, view.today)].filter(Boolean));
   }
   function chooseAt({ clientX }) {
     const { left, width } = plot.getBoundingClientRect();

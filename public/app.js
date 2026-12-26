@@ -131,6 +131,7 @@ function earningsScreen(event) {
     loadMonth: month => loadEarnings('/api/earnings/month', { month }),
     onBack: scheduleScreen,
     from: event?.currentTarget,
+    tipsPlace: PREVIEW?.tipsPlace,
   });
 }
 
@@ -354,7 +355,7 @@ const previewScreens = {
 
 function start() {
   if (PREVIEW) {
-    (PREVIEW.state.startsWith('earn') ? earningsScreen : previewScreens[PREVIEW.state] ?? scheduleScreen)();
+    (/^(earn|tips)/.test(PREVIEW.state) ? earningsScreen : previewScreens[PREVIEW.state] ?? scheduleScreen)();
     window.addEventListener('preview-reload', scheduleScreen);
     return;
   }
