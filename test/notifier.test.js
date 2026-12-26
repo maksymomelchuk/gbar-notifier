@@ -20,6 +20,8 @@ function check(name, options, run) {
   it(name, async () => {
     const box = await createBox({ now: '2026-12-25T10:01:00Z', ...options });
     box.gbar.days = week();
+    // The months before the previous one count as read, so that a test sees only the requests it is about.
+    if (!options.isFirstDay) fs.writeFileSync(box.data('earnings-months.json'), '{"months":{},"emptyYear":"2026"}');
     try {
       await run(box);
     } finally {
@@ -548,6 +550,25 @@ describe('notifier', { concurrency: 8 }, () => {
     await box.poll(notifier, '2027-01-01T18:00:00Z', earningsDone);
     assert.deepEqual(box.gbar.salaryAsked, ['2026-11-01 2026-12-31', '2026-12-01 2027-01-01']);
     assert.deepEqual(box.readData('earnings.json').rows.map(row => row.date), ['2026-12-01', '2026-12-31', '2027-01-01']);
+    // November is no longer in the evening reading: its last one stays.
+    assert.deepEqual(box.readData('earnings-months.json').months, { '2026-11': [{ date: '2026-11-30', service: 'Вечірній ТОП', quantity: 1, pay: 100 }] });
+  });
+
+  check('earnings: the older months come one request a check, never with a login or in the way of a booking', { isFirstDay: true }, async box => {
+    box.gbar.salary = [paid('2025-07-01', 4321), paid('2026-03-05', 200), paid('2026-12-24', 100)];
+    const notifier = await box.startNotifier();
+    await until(() => earningsDone.test(notifier.log), 'the first reading');
+    await box.poll(notifier, '2026-12-25T10:05:00Z', /Old earnings read: 2026/);
+    box.gbar.salaryPage = () => 'login';
+    await box.poll(notifier, '2026-12-25T10:10:00Z', /old earnings of 2025 .attempt 1 of 3/);
+    box.gbar.salaryPage = () => 'drip';
+    box.gbar.days[FRIDAY].push(booking(4, '21:00 - 22:00'));
+    await box.poll(notifier, '2026-12-25T10:15:00Z', /Found 1 new[^]*old earnings of 2024/);
+    assert.deepEqual(box.gbar.salaryAsked, ['2026-11-01 2026-12-25', '2026-01-01 2026-10-31', '2025-01-01 2025-12-31', '2024-01-01 2024-12-31']);
+    assert.deepEqual(kinds(box), ['new 4']);
+    assert.equal(box.gbar.logins, 0);
+    assert.deepEqual(earningsAlerts(box), []);
+    assert.doesNotMatch(notifier.log, /4321/);
   });
 
   check('a changed page title gives one alert that says what to look at', {}, async box => {

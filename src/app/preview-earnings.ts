@@ -1,5 +1,5 @@
-import { addDays, kyivDate, kyivInstant, kyivTime, previousMonthStart } from './dates';
-import { Earnings, EarningsRow } from './types';
+import { addDays, addMonths, kyivDate, kyivInstant, kyivTime, monthOf, previousMonthStart } from './dates';
+import { Earnings, EarningsRow, OldEarnings } from './types';
 
 // Invented amounts; some of GBar's real names are this long. [name, pay, how often]
 const SERVICES: [string, number, number][] = [
@@ -36,12 +36,36 @@ function dayRows(date: string, extra: number): EarningsRow[] {
   return rows;
 }
 
+/** How many rows some months have; the others are made up, with more work in summer and in December. */
+const ROWS: Record<string, number> = { '2024-05': 21, '2024-11': 4, '2024-08': 61, '2025-02': 0, '2025-12': 104, '2026-08': 105 };
+const SEASON = [30, 38, 46, 44, 58, 76, 82, 88, 66, 48, 34, 62];
+
+/** Months before the previous one: uneven, with an empty one, a deduction and a first one that begins in the middle. */
+function oldMonths(first: string, end: string, factor: number): OldEarnings {
+  const months: OldEarnings['months'] = {};
+  for (let start = `${first.slice(0, 4)}-01-01`; start < end; start = `${addMonths(monthOf(start), 1)}-01`) {
+    const month = monthOf(start);
+    const rows: EarningsRow[] = (months[month] = []);
+    if (month < first) continue;
+    const count = ROWS[month] ?? SEASON[Number(month.slice(5)) - 1] + dice(month, 24) - 12;
+    const from = month === first ? 13 : 0;
+    for (let i = 0; i < count; i++) {
+      const day = from + dice(`${month} day ${i}`, 28 - from) + 1;
+      const { service, pay } = LOTTERY[dice(`${month} service ${i}`, LOTTERY.length)];
+      rows.push({ date: `${month}-${String(day).padStart(2, '0')}`, service, quantity: 1, pay: pay * factor });
+    }
+    if (month === '2025-10') rows.push({ date: `${month}-28`, other: 'Компенсація товарів', quantity: 1, pay: -3234 });
+    if (count > 40) rows.push({ date: `${month}-12`, quantity: 1, pay: 187.5 });
+  }
+  return { months, emptyYear: String(Number(first.slice(0, 4)) - 1) };
+}
+
 /** Made-up earnings for a state of the preview, with the moment they are looked at. */
-export function previewEarnings(state: string, realNow: Date): Earnings & { now: string } {
+export function previewEarnings(state: string, realNow: Date): { earnings: Earnings & { now: string }; old: OldEarnings } {
   let today = kyivDate(realNow);
   // A month needs some days to look like one.
   if (Number(today.slice(8)) < 12) today = addDays(`${today.slice(0, 7)}-01`, -4);
-  const nextMonth = addDays(`${today.slice(0, 7)}-28`, 5).slice(0, 7);
+  const nextMonth = addMonths(monthOf(today), 1);
   if (state === 'earn-first') today = `${nextMonth}-03`;
   if (state === 'earn-start') today = `${nextMonth}-01`;
 
@@ -50,7 +74,7 @@ export function previewEarnings(state: string, realNow: Date): Earnings & { now:
 
   const lastDay = isEvening ? today : addDays(today, state === 'earn-late' ? -2 : -1);
   const month = today.slice(0, 7);
-    const rows: EarningsRow[] = [];
+  const rows: EarningsRow[] = [];
   for (let date = previousMonthStart(today); date <= lastDay; date = addDays(date, 1)) {
     const isThisMonth = date.startsWith(month);
     const extra = state === 'earn-best' && isThisMonth ? 3 : state === 'earn-slower' && !isThisMonth ? 1 : 0;
@@ -63,5 +87,18 @@ export function previewEarnings(state: string, realNow: Date): Earnings & { now:
     rows.push({ date: `${month}-03`, other: 'Зарплата за місяць', quantity: 1, pay: 2950 });
     rows.push({ date: lastDay, other: 'Компенсація товарів', quantity: 1, pay: -3234 });
   }
-  return { now: now.toISOString(), readAt: kyivInstant(lastDay, '20:00').toISOString(), rows };
+  // An advance in the middle of the month, as usual.
+  const isPaid = lastDay >= `${month}-14` && state !== 'earn-unpaid';
+  const earned = rows.filter(row => row.date.startsWith(month)).reduce((sum, row) => sum + row.pay, 0);
+  const paid = { 'earn-settled': earned, 'earn-ahead': earned + 500 }[state] ?? 8000;
+  const payouts = isPaid ? [{ date: `${month}-14`, pay: paid }] : [];
+  const balance = isPaid ? earned - paid : earned;
+
+  const isLong = state === 'earn-long';
+  const old = oldMonths(isLong ? '2022-09' : '2024-05', previousMonthStart(today), isLong ? 3 : 1);
+  if (state === 'earn-filling') {
+    delete old.emptyYear;
+    for (const read of Object.keys(old.months)) if (read < '2026') delete old.months[read];
+  }
+  return { earnings: { now: now.toISOString(), readAt: kyivInstant(lastDay, '20:00').toISOString(), rows, balance, payouts }, old };
 }

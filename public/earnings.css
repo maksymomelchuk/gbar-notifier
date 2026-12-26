@@ -39,17 +39,19 @@
 /* ---------- the page ---------- */
 
 .earn .dome { flex: 1 0 auto; min-height: 0; padding-top: 26px; animation: none; }
-.months { display: flex; justify-content: center; margin-bottom: 12px; }
-.months button { padding: 0 14px; font-size: 16px; font-weight: 500; color: var(--ink-soft); }
-.months [aria-pressed='true'] { font-weight: 700; color: var(--ink); text-decoration: underline; text-decoration-thickness: 2.5px; text-underline-offset: 7px; }
-
-.earn .hero { padding-bottom: 20px; }
+.earn .hero { padding: 6px 6px 20px; }
 .earn .hero .sub { margin-top: 6px; }
 .earn .hero .sub b { font-weight: 650; color: var(--ink); }
 .earn .total { font: 700 58px/1.1 var(--display); letter-spacing: -0.065em; white-space: nowrap; }
 .earn .total:has(.is-long) { font-size: 47px; }
 .amount i { font-style: normal; font-size: 0.58em; }
 .whole { display: inline-block; }
+
+.balance { display: grid; gap: 1px; margin-bottom: 8px; padding: 13px 18px 14px; border-radius: 26px; background: var(--card-next); color: var(--on-next); }
+.balance span { font-size: 15px; color: var(--on-next-soft); }
+.balance > :first-child:is(span) { font-weight: 600; }
+.balance .amount { font: 700 30px/1.2 var(--display); letter-spacing: -0.06em; color: inherit; white-space: nowrap; }
+.balance b { font: 650 21px/1.35 var(--display); letter-spacing: -0.045em; }
 
 .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .tile { display: grid; gap: 2px; align-content: start; padding: 13px 10px 13px 18px; border-radius: 26px; background: var(--card); }
@@ -83,3 +85,42 @@
 .source > b { font: 650 18px/1.2 var(--display); letter-spacing: -0.05em; white-space: nowrap; }
 .deductions { margin-top: 8px; }
 .more { display: block; width: 100%; min-height: 50px; margin-top: 4px; font-weight: 650; }
+
+/* ---------- the other months: a bar under the thumb, a wall of years ---------- */
+
+.earn .wall { padding-top: 58px; }
+
+.months-bar {
+  position: absolute; left: 16px; right: 16px; bottom: calc(var(--below) + 10px); z-index: 1;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; min-height: 56px; padding: 0 4px;
+  border-radius: 28px; background: var(--card-next); color: var(--on-next); font-size: 15px;
+  /* A card of the same colour may pass under it. */
+  box-shadow: 0 0 0 4px var(--pink);
+}
+@media (prefers-color-scheme: dark) { .months-bar { box-shadow: 0 0 0 4px #091973; } }
+.months-bar button { min-height: 56px; }
+.months-bar svg { width: 18px; height: 18px; }
+.months-bar .before, .months-bar .after { display: flex; align-items: center; gap: 3px; padding: 0 10px; color: var(--on-next-soft); }
+.months-bar .after { justify-content: flex-end; }
+.months-bar .all { padding: 0 12px; font: 600 15px/1 var(--display); letter-spacing: -0.04em; }
+.earn .dome:not(.wall) { padding-bottom: calc(var(--below) + 86px); }
+
+.earn[data-move='wall'] .scroll { animation: sunrise 0.5s var(--glide) backwards; }
+.year + .year { margin-top: 28px; }
+.year header { display: grid; grid-template-columns: 1fr auto; align-items: baseline; padding: 0 6px 10px; }
+.earn .year h2 { font-size: 25px; font-weight: 700; }
+.year header b { font: 650 20px/1.2 var(--display); letter-spacing: -0.05em; }
+.year header p { grid-column: 1 / -1; font-size: 15px; color: var(--ink-soft); }
+.grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.place { position: relative; overflow: hidden; display: grid; align-content: center; justify-items: center; gap: 3px; min-height: 64px; padding: 0 2px; border-radius: 20px; font-size: 13px; }
+span.place { color: var(--ink-soft); opacity: 0.55; }
+button.place { background: var(--card); color: var(--ink); }
+button.place::before { content: ''; position: absolute; inset: 0; background: var(--fill); transform: scaleY(var(--v)); transform-origin: 0 100%; }
+.place > * { position: relative; }
+.place small { font-size: 13px; color: var(--ink-soft); }
+.place b { font: 650 15px/1.1 var(--display); letter-spacing: -0.06em; }
+.place b.is-long { font-size: 13px; }
+button.place.best { background: var(--card-next); color: var(--on-next); }
+.place.best::before { display: none; }
+.place.best small { color: var(--on-next-soft); }
+.place[aria-current] { box-shadow: 0 0 0 2.5px var(--ink); }

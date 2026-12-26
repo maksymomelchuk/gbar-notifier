@@ -68,8 +68,7 @@ const bot = new TelegramBot(config.telegramToken, config.telegramChatId);
 const store = new BookingStore();
 const services = new Services(id => scraper.fetchServices(id));
 const schedule = new ScheduleWriter(id => services.of(id));
-const earnings = new EarningsReader((from, to) => scraper.fetchSalary(from, to), reason => {
-  const text = `Заробіток не оновлено: ${reason}. У застосунку лишилися попередні суми.`;
+const earnings = new EarningsReader((from, to) => scraper.fetchSalary(from, to), text => {
   // Nothing about earnings may reach the main chat, not even a warning.
   if (!config.testTelegramChatId) return Promise.resolve(true);
   return trySend('earnings alert', () => bot.sendMessage(`⚠️ ${text}`, 'HTML', config.testTelegramChatId));

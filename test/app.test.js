@@ -338,14 +338,42 @@ describe('app', { concurrency: 8 }, () => {
     assert.equal((await phone.get('/api/schedule')).json.hasEarnings, false);
     assert.equal((await phone.get('/api/earnings')).status, 503);
 
-    const earnings = { readAt: '2026-12-24T18:00:05Z', rows: [{ date: '2026-12-24', service: 'Вечірній ТОП', quantity: 1, pay: 4321 }] };
+    const earnings = { readAt: '2026-12-24T18:00:05Z', rows: [{ date: '2026-12-24', service: 'Вечірній ТОП', quantity: 1, pay: 4321 }],
+      balance: 8765, payouts: [{ date: '2026-12-14', pay: 300 }] };
     fs.writeFileSync(box.data('earnings.json'), JSON.stringify(earnings));
     const { json, text } = await phone.get('/api/schedule');
     assert.equal(json.hasEarnings, true);
-    assert.deepEqual((await phone.get('/api/earnings')).json, earnings);
+    assert.deepEqual((await phone.get('/api/earnings')).json, { ...earnings, months: [] });
+    assert.equal((await phone.get('/api/earnings/month?month=2025-07')).status, 404);
+
+    // Totals of the older months at once, their rows only when one is opened.
+    const july = [{ date: '2025-07-02', service: 'Денний ТОП', quantity: 1, pay: 6543 }, { date: '2025-07-03', quantity: 1, pay: 1000 }];
+    const old = { months: { '2025-08': [], '2025-07': july }, emptyYear: '2024' };
+    fs.writeFileSync(box.data('earnings-months.json'), JSON.stringify(old));
+    const answer = await phone.get('/api/earnings');
+    assert.deepEqual(answer.json, { ...earnings, since: '2025-07-02',
+      months: [{ month: '2025-07', pay: 7543, isEmpty: false }, { month: '2025-08', pay: 0, isEmpty: true }] });
+    const month = await phone.get('/api/earnings/month?month=2025-07');
+    assert.deepEqual(month.json, { rows: july });
+    assert.deepEqual([answer.cacheControl, month.cacheControl], ['no-store', 'no-store']);
+    assert.deepEqual((await phone.get('/api/earnings/month?month=2025-08')).json, { rows: [] });
+    for (const query of ['?month=2025-06', '?month=__proto__', '?month=constructor', '']) {
+      assert.equal((await phone.get('/api/earnings/month' + query)).status, 404, query);
+    }
+    assert.equal((await createPhone(app).get('/api/earnings/month?month=2025-07')).status, 401);
+
+    // Not all years were looked at yet: the first day with pay is not known.
+    fs.writeFileSync(box.data('earnings-months.json'), JSON.stringify({ months: old.months }));
+    assert.equal((await phone.get('/api/earnings')).json.since, undefined);
+    // A broken file of old months costs only the old months.
+    fs.writeFileSync(box.data('earnings-months.json'), '{');
+    assert.deepEqual((await phone.get('/api/earnings')).json, { ...earnings, months: [] });
+    fs.writeFileSync(box.data('earnings-months.json'), JSON.stringify(old));
+
     const key = box.readData('app.json').widgetKey;
     const widget = (await phone.get('/api/widget', { authorization: `Bearer ${key}`, cookie: '' })).text;
-    assert.doesNotMatch(text + widget + app.log, /4321/);
+    assert.doesNotMatch(text + widget + app.log, /4321|6543|7543|8765|balance|payouts/);
+    assert.equal((await phone.get('/api/earnings/month?month=2025-07', { authorization: `Bearer ${key}`, cookie: '' })).status, 401);
     assert.equal((await createPhone(app).get('/api/earnings', { authorization: `Bearer ${key}` })).status, 401);
   });
 

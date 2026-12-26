@@ -52,4 +52,23 @@ export interface Earnings {
   readAt: string;
   /** This month and the previous one, in any order. */
   rows: EarningsRow[];
+  /** GBar's own "Залишок": everything ever earned minus everything ever paid out. Below zero if she was paid ahead. */
+  balance?: number;
+  /** What was paid out to her in these two months. It is never part of what she earned. */
+  payouts?: { date: string; pay: number }[];
+}
+
+export interface OldEarnings {
+  /** The rows of each month that was read as a whole, by "2026-01". None in a month: read, and there was no pay. */
+  months: Record<string, EarningsRow[]>;
+  /** The last year before she was paid for the first time, once it is known. */
+  emptyYear?: string;
+}
+
+/** What GET /api/earnings answers. */
+export interface EarningsAnswer extends Earnings {
+  /** The older months that have been read, in order. */
+  months: { month: string; pay: number; isEmpty: boolean }[];
+  /** The first day with pay. Missing until GBar was read back to it. */
+  since?: string;
 }

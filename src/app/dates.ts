@@ -35,11 +35,21 @@ export function addDays(date: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** "2027-01-15" -> "2026-12-01" */
-export function previousMonthStart(date: string): string {
-  const lastDayBefore = addDays(`${date.slice(0, 7)}-01`, -1);
-  return `${lastDayBefore.slice(0, 7)}-01`;
+/** "2027-01-15" -> "2027-01" */
+export const monthOf = (date: string): string => date.slice(0, 7);
+
+/** "2027-01", -1 -> "2026-12" */
+export function addMonths(month: string, months: number): string {
+  const d = new Date(`${month}-01T12:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() + months);
+  return monthOf(d.toISOString());
 }
+
+/** "2027-02" -> "2027-02-28" */
+export const lastDayOf = (month: string): string => addDays(`${addMonths(month, 1)}-01`, -1);
+
+/** "2027-01-15" -> "2026-12-01" */
+export const previousMonthStart = (date: string): string => `${addMonths(monthOf(date), -1)}-01`;
 
 /** The instant at which clocks in Kyiv show this date and time. */
 export function kyivInstant(date: string, time: string): Date {
