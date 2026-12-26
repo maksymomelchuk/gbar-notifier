@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const { it, mock } = require('node:test');
 const fs = require('fs');
 const { createBox } = require('./support/box');
+const { kyivInstant, kyivTime } = require('../dist/app/dates');
 
 const paid = (date, pay = 100) => ({ date, pay, service: 'Вечірній ТОП' });
 const kept = (date, pay = 100) => ({ date, service: 'Вечірній ТОП', quantity: 1, pay });
@@ -20,7 +21,7 @@ function check(name, run) {
     const scraper = new (box.require('scraper.js').default)({ baseUrl: gbar.url, cookieString: 'gbar_session=good' });
     const start = () => new (box.require('earnings.js').EarningsReader)((from, to) => scraper.fetchSalary(from, to), async text => alerts.push(text) > 0);
     let reader = start();
-    const at = iso => reader.update(new Date(iso));
+    const at = (iso, bookings) => reader.update(new Date(iso), bookings);
     try {
       await run({
         box, gbar, log, alerts, at,
@@ -189,4 +190,99 @@ check('services of the old months lose their category too', async ({ gbar, check
   gbar.salary = names.map(([service, category]) => ({ date: '2025-07-01', pay: 100, service, category }));
   await checks('2026-12-25T10:00:00Z', 5);
   assert.deepEqual(months()['2025-07'].map(row => row.service), names.map(([service]) => service));
+});
+
+const DAY = '2026-12-25';
+/** The bookings of a check, of which these are finished. */
+const visits = ids => ({ [DAY]: [{ id: 'later' }, ...ids.map(id => ({ id, isFinished: true }))] });
+/** Yesterday evening is read, and so are the older months. */
+const usual = saved => {
+  saved('earnings-months.json', { months: {}, emptyYear: '2026' });
+  saved('earnings.json', { readAt: '2026-12-24T18:00:05Z', rows: [kept('2026-12-24')] });
+};
+/** A check every 5 minutes from one Kyiv time to another, with the visits finished by then. Returns when GBar was asked. */
+async function day({ gbar, at }, from, to, finishedAt, before = () => {}) {
+  const asked = [];
+  for (let t = kyivInstant(DAY, from).getTime(); t <= kyivInstant(DAY, to); t += 5 * 60_000) {
+    const time = kyivTime(new Date(t));
+    before(time);
+    const count = gbar.salaryAsked.length;
+    await at(t, visits(Object.keys(finishedAt).filter(id => finishedAt[id] <= time)));
+    assert.ok(gbar.salaryAsked.length <= count + 1, 'at most one request a check');
+    if (gbar.salaryAsked.length > count) asked.push(time);
+  }
+  return asked;
+}
+const EVENING = '20:00';
+
+check('a finished visit is read at once, two in one check with one request, and the evening stays', async context => {
+  const { box, gbar, saved, alerts, log } = context;
+  usual(saved);
+  gbar.salary = [paid('2026-12-24')];
+  const pay = { '11:35': 1, '13:05': 2 };
+  const asked = await day(context, '10:00', '21:30', { 1: '11:35', 2: '13:05', 3: '13:05' }, time => {
+    for (let i = 0; i < (pay[time] ?? 0); i++) gbar.salary.push(paid('2026-12-25', 4321));
+  });
+  assert.deepEqual(asked, ['11:35', '13:05', EVENING]);
+  assert.equal(box.readData('earnings.json').rows.length, 4);
+  assert.deepEqual(alerts, []);
+  assert.doesNotMatch(log.join(), /4321|Вечірній/);
+});
+
+check('pay that comes 15 minutes after the mark is found then, and pay that never comes costs five requests', async context => {
+  const { gbar, saved } = context;
+  usual(saved);
+  gbar.salary = [paid('2026-12-24')];
+  const asked = await day(context, '10:00', '15:00', { 1: '11:35', 2: '13:00' }, time => {
+    if (time === '11:50') gbar.salary.push(paid('2026-12-25'));
+  });
+  assert.deepEqual(asked, ['11:35', '11:40', '11:45', '11:50', '13:00', '13:05', '13:10', '13:15', '13:20']);
+});
+
+check('failures after a visit are quiet, keep the last numbers and leave the evening its three attempts', async context => {
+  const { box, gbar, saved, alerts, log } = context;
+  usual(saved);
+  gbar.salary = [paid('2026-12-24'), paid('2026-12-25')];
+  const before = box.readData('earnings.json');
+  gbar.salaryPage = () => ({ total: 9876 });
+  assert.equal((await day(context, '18:50', '19:55', { 1: '18:55' })).length, 5);
+  assert.deepEqual([box.readData('earnings.json'), alerts], [before, []]);
+  assert.match(log.join(), /after a visit: .*не збігається/);
+  assert.doesNotMatch(log.join(), /9876/);
+  gbar.salaryPage = () => 'login';
+  assert.deepEqual(await day(context, '20:00', '20:55', { 1: '18:55' }, time => {
+    if (time === '20:50') gbar.salaryPage = undefined;
+  }), ['20:00', '20:30']);
+  assert.deepEqual(await day(context, '21:00', '22:30', { 1: '18:55' }), ['21:00']);
+  assert.equal(box.readData('earnings.json').rows.length, 2);
+});
+
+check('a restart does not read again for a visit, also if its pay never came, but goes on waiting for one', async context => {
+  const { gbar, saved, restart } = context;
+  usual(saved);
+  gbar.salary = [paid('2026-12-24'), paid('2026-12-25')];
+  assert.deepEqual(await day(context, '11:30', '11:40', { 1: '11:35' }), ['11:35']);
+  restart();
+  assert.deepEqual(await day(context, '11:45', '13:05', { 1: '11:35', 2: '13:00' }), ['13:00', '13:05']);
+  restart();
+  assert.deepEqual(await day(context, '13:10', '14:00', { 1: '11:35', 2: '13:00' }), ['13:10', '13:15', '13:20']);
+  restart();
+  assert.deepEqual(await day(context, '14:05', '15:00', { 1: '11:35', 2: '13:00' }), []);
+});
+
+check('a visit finished at 20:40 is read then, and yesterday is over at midnight', async context => {
+  const { gbar, saved, checks } = context;
+  usual(saved);
+  gbar.salary = [paid('2026-12-24')];
+  const asked = await day(context, '19:50', '23:55', { 1: '20:40', 2: '23:55' }, time => {
+    if (time === '20:40') gbar.salary.push(paid('2026-12-25'));
+  });
+  assert.deepEqual(asked, [EVENING, '20:40', '23:55']);
+  assert.deepEqual(await checks('2026-12-26T04:00:00Z', 10), []);
+});
+
+check('without the mark only the evening is read', async context => {
+  usual(context.saved);
+  context.gbar.salary = [paid('2026-12-24'), paid('2026-12-25')];
+  assert.deepEqual(await day(context, '06:00', '23:55', {}), [EVENING]);
 });

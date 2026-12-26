@@ -58,13 +58,16 @@ function check(name, { start = at(DAY, '12:01'), ...options }, run) {
 }
 
 const next = (date, count) => Array.from({ length: count }, (_, i) => addDays(date, i));
+/** Two bookings on each day from yesterday on. */
+const fillDays = gbar => next(addDays(DAY, -1), 9).forEach((date, i) => (gbar.days[date] = [booking(100 + 2 * i), booking(101 + 2 * i, '14:00 - 15:00')]));
+const total = asked => asked.reduce((sum, { all }) => sum + all, 0);
 const EIGHT = next(DAY, 8);
 const TWO = next(DAY, 2);
 
 describe('check times', { concurrency: 8 }, () => {
   check('a whole day costs at most 700 requests, each at its time', { start: at(addDays(DAY, -1), '23:51') }, async box => {
     // Sixteen bookings, whose services are read once a day.
-    for (const [i, date] of next(addDays(DAY, -1), 9).entries()) box.gbar.days[date] = [booking(100 + 2 * i), booking(101 + 2 * i, '14:00 - 15:00')];
+    fillDays(box.gbar);
     const notifier = await box.started();
     const changes = {
       '09:05': () => box.gbar.days[DAY].push(booking(1)),
@@ -80,7 +83,7 @@ describe('check times', { concurrency: 8 }, () => {
       before = sent();
       changes[kyivTime(now)]?.();
     });
-    const count = asked.reduce((all, { all: n }) => all + n, 0);
+    const count = total(asked);
     console.log(`Requests in a whole day: ${count}`);
     assert.ok(count <= 700 && count >= 650, String(count));
     assert.deepEqual(asked[0].time, '03:00');
@@ -93,6 +96,51 @@ describe('check times', { concurrency: 8 }, () => {
     assert.equal(box.gbar.salaryAsked.length, 1);
     assert.equal(box.gbar.logins, 0);
     assert.deepEqual(box.gbar.unexpected, []);
+  });
+
+  check('a day with 5 visits costs at most 690 requests, and the marks announce nothing', { start: at(addDays(DAY, -1), '23:51') }, async box => {
+    const { gbar } = box;
+    fillDays(gbar);
+    gbar.days[DAY] = ['09:00', '11:00', '13:00', '15:00', '17:00'].map((time, i) => booking(i + 1, time));
+    const notifier = await box.started();
+    const finishedAt = { '10:35': 0, '12:30': 1, '14:35': 2, '16:35': 3, '18:35': 4 };
+    const [hers, maksyms] = [box.hers().length, box.telegram.to('maksym').length];
+    const asked = await box.ticks(notifier, at(addDays(DAY, -1), '23:55'), at(DAY, '23:55'), now => {
+      const visit = finishedAt[kyivTime(now)];
+      if (visit === undefined) return;
+      gbar.days[DAY][visit].done = true;
+      gbar.salary.push({ date: DAY, service: 'Денний ТОП', pay: 4321 });
+    });
+    const count = total(asked);
+    console.log(`Requests in a day with 5 visits: ${count}`);
+    assert.ok(count <= 690, String(count));
+    assert.equal(gbar.salaryAsked.length, 6);
+    assert.equal(box.readData('earnings.json').rows.length, 5);
+    // Only the summary.
+    assert.deepEqual([box.hers().length - hers, box.telegram.to('maksym').length - maksyms, box.kinds(), gbar.logins], [1, 0, [], 0]);
+    assert.doesNotMatch(notifier.log, /4321/);
+  });
+
+  check('right after the update: saved files without the mark, and visits that are finished already', {}, async box => {
+    const before = await box.started();
+    await before.stop();
+    const files = ['bookings.json', 'schedule.json'].map(name => fs.readFileSync(box.data(name), 'utf-8'));
+    assert.doesNotMatch(files.join(), /isFinished/);
+    fs.rmSync(box.data('finished-visits.json'), { force: true });
+    const sent = box.telegram.messages.length;
+    const asked = box.gbar.salaryAsked.length;
+
+    for (const visit of box.gbar.days[DAY]) visit.done = true;
+    box.gbar.salary.push({ date: DAY, service: 'Денний ТОП', pay: 100 });
+    const notifier = await box.started();
+    await box.at(notifier, '12:05');
+    await box.at(notifier, '12:10');
+    assert.equal(box.gbar.salaryAsked.length, asked + 1);
+    assert.deepEqual(box.kinds(), []);
+    assert.deepEqual(box.hers(), []);
+    // The greeting to the test chat that every start sends.
+    assert.equal(box.telegram.messages.length, sent + 1);
+    assert.doesNotMatch(fs.readFileSync(box.data('schedule.json'), 'utf-8'), /isFinished|done/);
   });
 
   check('a change of today or tomorrow is found within 5 minutes, of another day at the half hour', {}, async box => {

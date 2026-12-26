@@ -9,6 +9,7 @@ const device = PREVIEW ? undefined : await import('./device.js');
 
 const SAVED_KEY = 'schedule';
 const TODAY_AGAIN_AFTER_MIN = 10;
+const EARNINGS_AGAIN_MS = 60_000;
 const OPENING_MS = 1200;
 const SLOW_AFTER_MS = 3000;
 
@@ -383,6 +384,8 @@ function start() {
     const lastCheck = root.querySelector('.last-check');
     if (lastCheck) fillLastCheck(lastCheck);
   });
+  // Her pay comes without a notification, so an open screen has to look for it.
+  setInterval(() => !document.hidden && refreshEarnings(), EARNINGS_AGAIN_MS);
   device.start({ refresh, openBooking, onSubscription });
   const target = device.targetOf(location.href);
   if (target) openBooking(...target);

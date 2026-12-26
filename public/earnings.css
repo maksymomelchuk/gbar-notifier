@@ -61,6 +61,14 @@
 .tile b { font: 600 17px/1.2 var(--display); letter-spacing: -0.045em; padding-top: 4px; }
 .recent > p { margin-top: 10px; font-size: 15px; text-align: center; color: var(--ink-soft); }
 
+.day:not(:empty) { margin-top: 8px; padding: 6px 18px; border-radius: 26px; background: var(--card); }
+.day p { padding-top: 7px; font-size: 15px; color: var(--ink-soft); }
+.lines { padding: 0; list-style: none; }
+.lines li { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 9px 0; font-size: 16px; }
+.lines li + li { border-top: 1px solid color-mix(in srgb, var(--ink) 14%, transparent); }
+.lines span { min-width: 0; overflow-wrap: anywhere; }
+.lines b { font: 650 16px/1.2 var(--display); letter-spacing: -0.05em; white-space: nowrap; }
+
 .by-day, .sources { margin-top: 30px; }
 .by-day h2, .sources h2 { padding: 0 6px 6px; }
 .picked { display: grid; padding: 0 6px; font-size: 15px; color: var(--ink-soft); }
@@ -70,8 +78,8 @@
 .plot u { position: absolute; inset: auto 1.5px 0; height: calc(var(--v) * 100%); border-radius: 4px 4px 0 0; background: var(--column); }
 .plot .worked u { min-height: 4px; }
 .plot .chosen u { background: var(--column-chosen); }
-.plot .free::after { content: ''; position: absolute; left: 50%; bottom: 4px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--column); }
-.plot .free.chosen::after { background: var(--column-chosen); }
+.plot :is(.free, .empty)::after { content: ''; position: absolute; left: 50%; bottom: 4px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--column); }
+.plot :is(.free, .empty).chosen::after { background: var(--column-chosen); }
 .earn:is([data-move='open'], [data-move='month']) .plot u { animation: grow 0.5s calc(0.2s + var(--n) * 0.01s) var(--glide) backwards; }
 @keyframes grow { from { transform: translateY(100%); } }
 .ticks { display: flex; padding-top: 5px; font-size: 13px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
