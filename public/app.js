@@ -1,5 +1,6 @@
 import { h, icon, plural } from './kit.js';
 import { showSchedule, openDay } from './schedule.js';
+import { showEarnings, refreshEarnings } from './earnings.js';
 
 // window.PREVIEW exists only in the local preview: it forces a screen and a data state.
 const PREVIEW = window.PREVIEW;
@@ -34,16 +35,22 @@ function show(...children) {
 
 // ---------- data ----------
 
-async function loadSchedule() {
+/** Throws without an answer. */
+async function ask(path) {
   const query = PREVIEW ? `?${new URLSearchParams({ state: PREVIEW.state, at: PREVIEW.at })}` : '';
+  const res = await fetch(path + query, { signal: AbortSignal.timeout(8000) });
+  if (res.status === 401) {
+    localStorage.removeItem(SAVED_KEY);
+    return { signedOut: true };
+  }
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return { data: await res.json() };
+}
+
+async function loadSchedule() {
   try {
-    const res = await fetch(`/api/schedule${query}`, { signal: AbortSignal.timeout(8000) });
-    if (res.status === 401) {
-      localStorage.removeItem(SAVED_KEY);
-      return { signedOut: true };
-    }
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const schedule = await res.json();
+    const { data: schedule, signedOut } = await ask('/api/schedule');
+    if (signedOut) return { signedOut };
     if (PREVIEW?.state === 'offline') return { schedule, status: 'offline' };
     if (PREVIEW?.state === 'offline-empty') return {};
     if (!PREVIEW) localStorage.setItem(SAVED_KEY, JSON.stringify(schedule));
@@ -71,6 +78,7 @@ async function scheduleScreen() {
     // `now` is sent only by the preview, which may show a daytime hour at night.
     offset: schedule.now ? new Date(schedule.now) - Date.now() : 0,
     onSettings: settingsScreen,
+    onEarnings: schedule.hasEarnings && earningsScreen,
   });
 
   const saved = !PREVIEW && !isSchedule() && savedSchedule();
@@ -109,6 +117,26 @@ function noDataScreen() {
       h('h1', {}, 'Немає звʼязку'),
       h('p', {}, 'Збереженого розкладу на цьому телефоні ще немає. Перевірте інтернет і спробуйте знову.'),
       h('button', { class: 'primary', onclick: scheduleScreen }, 'Спробувати знову')));
+}
+
+// ---------- earnings ----------
+
+function earningsScreen(event) {
+  turn++;
+  showEarnings(root, { load: loadEarnings, onBack: scheduleScreen, from: event?.currentTarget });
+}
+
+/** Never saved on the phone. Undefined without an answer, and after a sign-out, which opens the sign-in screen. */
+async function loadEarnings() {
+  const mine = turn;
+  try {
+    if (PREVIEW?.state === 'earn-offline') throw new Error('offline');
+    const { data, signedOut } = await ask('/api/earnings');
+    if (signedOut && turn === mine) signInScreen();
+    return data;
+  } catch {
+    return undefined;
+  }
 }
 
 // ---------- sign-in and first setup ----------
@@ -288,7 +316,7 @@ const previewScreens = {
 
 function start() {
   if (PREVIEW) {
-    (previewScreens[PREVIEW.state] ?? scheduleScreen)();
+    (PREVIEW.state.startsWith('earn') ? earningsScreen : previewScreens[PREVIEW.state] ?? scheduleScreen)();
     window.addEventListener('preview-reload', scheduleScreen);
     return;
   }
@@ -314,6 +342,7 @@ function start() {
     if (document.hidden) return void (hiddenAt = Date.now());
     if (isSchedule() && Date.now() - hiddenAt > TODAY_AGAIN_AFTER_MIN * 60_000) openDay();
     refresh();
+    refreshEarnings();
   });
   device.start({ refresh, openBooking, onSubscription });
   const target = device.targetOf(location.href);

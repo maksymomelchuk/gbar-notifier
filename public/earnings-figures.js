@@ -1,0 +1,115 @@
+// What the earnings screen says, worked out from the rows GBar gives. No drawing here.
+import { kyiv, utc, daysBetween, dayAndMonth, capital, plural } from './kit.js';
+
+const MONTHS = [
+  'січень', 'лютий', 'березень', 'квітень', 'травень', 'червень',
+  'липень', 'серпень', 'вересень', 'жовтень', 'листопад', 'грудень',
+];
+/** GBar is read once a day, together with the evening summary. */
+const READ_AT = '20:00';
+/** The last of the evening's attempts is over by then. */
+const LATE_AFTER = '21:15';
+/** Everything she sold, as one entry among the services. */
+const PRODUCTS = 'Продаж товарів';
+/** With fewer days than this a comparison of two months says nothing. */
+const COMPARE_FROM_DAY = 7;
+
+const addDays = (date, n) => new Date(utc(date).getTime() + n * 86_400_000).toISOString().slice(0, 10);
+const monthOf = date => date.slice(0, 7);
+const dayOf = date => Number(date.slice(8));
+const daysIn = month => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate();
+const monthBefore = month => monthOf(addDays(`${month}-01`, -1));
+const genitive = month => dayAndMonth(`${month}-01`).split(' ')[1];
+const mondayOf = date => addDays(date, -((utc(date).getUTCDay() + 6) % 7));
+
+export const monthName = month => MONTHS[Number(month.slice(5)) - 1];
+/** 18420 → "18 420 ₴", -950 → "−950 ₴", with spaces that don't break the line. */
+export const money = n => `${Math.round(n) < 0 ? '−' : ''}${String(Math.abs(Math.round(n))).replace(/\B(?=(\d{3})+$)/g, '\u00a0')}\u00a0₴`;
+export const servicesLabel = n => plural(n, 'послуга', 'послуги', 'послуг');
+export const times = n => plural(n, 'раз', 'рази', 'разів');
+
+function sum(rows) {
+  let pay = 0;
+  let count = 0;
+  for (const row of rows) {
+    pay += row.pay;
+    if (row.service) count += row.quantity;
+  }
+  return { pay, count, isEmpty: !rows.length };
+}
+
+/** `earnings` is what the server sends; `month` is "2026-12". Anything but this month and the previous one means this month. */
+export function figures(earnings, now, month) {
+  const { date: today, time } = kyiv(now);
+  const thisMonth = monthOf(today);
+  if (!month || month < monthBefore(thisMonth)) month = thisMonth;
+  const isThisMonth = month === thisMonth;
+
+  const read = kyiv(new Date(earnings.readAt));
+  // A reading before the evening knows only the day before as a whole.
+  const lastDay = read.time >= READ_AT ? read.date : addDays(read.date, -1);
+  const rows = earnings.rows.filter(row => row.date <= lastDay);
+  const between = (from, to) => sum(rows.filter(row => row.date >= from && row.date <= to));
+
+  const days = Array.from({ length: daysIn(month) }, (_, i) => {
+    const date = addDays(`${month}-01`, i);
+    const { isEmpty, ...of } = between(date, date);
+    return { date, day: i + 1, ...of, kind: date > lastDay ? 'unknown' : isEmpty ? 'free' : 'worked' };
+  });
+  const known = days.filter(d => d.date <= lastDay);
+  const best = known.reduce((top, d) => (d.pay > 0 && d.pay >= (top?.pay ?? 0) ? d : top), undefined);
+  const rowsOf = wanted => rows.filter(row => monthOf(row.date) === wanted);
+  const inMonth = rowsOf(month);
+  const otherMonth = isThisMonth ? monthBefore(month) : thisMonth;
+
+  const byName = new Map();
+  for (const { service, other, pay, quantity } of inMonth) {
+    const name = service ?? other ?? PRODUCTS;
+    const entry = byName.get(name) ?? { name, pay: 0, quantity: 0, isCounted: !other };
+    byName.set(name, { ...entry, pay: entry.pay + pay, quantity: entry.quantity + quantity });
+  }
+  const sources = [...byName.values()].sort((a, b) => b.pay - a.pay);
+
+  const monday = mondayOf(lastDay);
+  const weeksAgo = daysBetween(monday, mondayOf(today)) / 7;
+
+  return {
+    today, month, isThisMonth, lastDay, days, best,
+    sources: sources.filter(s => s.pay >= 0),
+    deductions: sources.filter(s => s.pay < 0),
+    total: sum(inMonth),
+    span: spanLabel(month, known, isThisMonth),
+    status: `Станом на ${dayWord(lastDay, today)}${lastDay === read.date ? `, ${read.time}` : ''}`,
+    // What to say about today, while its amounts are still to come.
+    todayComes: lastDay === today ? undefined : time < READ_AT ? `після ${READ_AT}` : 'скоро',
+    nextTry: time < READ_AT ? `сьогодні о\u00a0${READ_AT}` : time < LATE_AFTER ? 'скоро' : `завтра о\u00a0${READ_AT}`,
+    daysLate: Math.max(0, daysBetween(lastDay, time >= LATE_AFTER ? today : addDays(today, -1))),
+    recent: { label: capital(dayWord(lastDay, today)), ...between(lastDay, lastDay) },
+    week: { label: ['Цього тижня', 'Минулого тижня'][weeksAgo] ?? `Тиждень до ${dayAndMonth(lastDay)}`, ...between(monday, lastDay) },
+    ahead: isThisMonth ? ahead(between, month, lastDay) : undefined,
+    otherMonth,
+    otherTotal: sum(rowsOf(otherMonth)),
+  };
+}
+
+function spanLabel(month, known, isThisMonth) {
+  if (!isThisMonth && known.length === daysIn(month)) return monthName(month);
+  if (known.length < 2) return `1 ${genitive(month)}`;
+  return `1–${known.length} ${genitive(month)}`;
+}
+
+/** Only good news: a slower month is not mentioned here, its numbers are one tap away anyway. */
+function ahead(between, month, lastDay) {
+  if (monthOf(lastDay) !== month || dayOf(lastDay) < COMPARE_FROM_DAY) return;
+  const before = monthBefore(month);
+  const sameDay = Math.min(dayOf(lastDay), daysIn(before));
+  const then = between(`${before}-01`, `${before}-${String(sameDay).padStart(2, '0')}`);
+  const more = between(`${month}-01`, lastDay).pay - then.pay;
+  if (then.pay <= 0 || more < then.pay * 0.01) return;
+  const whole = sameDay === daysIn(before);
+  return { more, than: whole ? `ніж за весь ${monthName(before)}` : `ніж за ці ж дні ${genitive(before)}` };
+}
+
+function dayWord(date, today) {
+  return ['сьогодні', 'вчора'][daysBetween(date, today)] ?? dayAndMonth(date);
+}

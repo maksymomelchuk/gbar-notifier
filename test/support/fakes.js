@@ -7,6 +7,8 @@ const os = require('os');
 const path = require('path');
 const ece = require(require.resolve('http_ece', { paths: [require.resolve('web-push')] }));
 
+const SALARY_MONTHS = ['січень', 'лютий', 'березень', 'квітень', 'травень', 'червень', 'липень', 'серпень', 'вересень', 'жовтень', 'листопад', 'грудень'];
+
 const listen = server => new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(server.address().port)));
 
 async function body(req) {
@@ -20,9 +22,11 @@ async function body(req) {
  * would be told. `asked` and `detailsAsked` hold what was read, `unexpected` everything else.
  * `page(date)` and `details(id)` may return 500, 'drip' for an answer that never ends, 'login', or changed parts:
  * { text, title, end } of a page, or the whole JSON of the details.
+ * `salary` holds the rows of the "Зарплата" page, `salaryAsked` the dates it was read for, and
+ * `salaryPage()` may return the same special answers, or { total } to replace GBar's own sum.
  */
 async function fakeGBar() {
-  const gbar = { days: {}, logins: 0, password: 'right', sessions: new Set(['good']), page: undefined, asked: [], details: undefined, detailsAsked: [], unexpected: [], title: 'Записи до мене  - Test Studio' };
+  const gbar = { days: {}, logins: 0, password: 'right', sessions: new Set(['good']), page: undefined, asked: [], details: undefined, detailsAsked: [], unexpected: [], salary: [], salaryPage: undefined, salaryAsked: [], title: 'Записи до мене  - Test Studio' };
 
   const table = date => `<table><thead><tr><th>ID</th><th>Дата час</th><th>Клієнт</th><th></th><th></th></tr></thead><tbody>${
     (gbar.days[date] ?? []).map(b => `<tr><td><a class="indicate" data-issue-id="${b.id}" href="#">${b.id}</a></td>
@@ -37,6 +41,28 @@ async function fakeGBar() {
       <table class="table"><tr><th>ID</th><th>Назва</th></tr><tr><td>5</td><td>Ціна 900 грн</td></tr></table>
       <table class="table table-master-issue"><thead><tr><th>ID</th><th>Назва</th><th>Кількість</th><th>хв</th><th></th></tr></thead>
       <tbody>${rows.join('')}<tr><td></td><td>Сумарна тривалість</td><td></td><td>80.00</td><td></td></tr></tbody></table>` };
+  };
+
+  // { date, service, category, pay, quantity } is a service; `product`, `payout` and
+  // `label` with `rowClass` make the other kinds of rows. `when` replaces the date.
+  const salary = (from, to, total) => {
+    const shown = gbar.salary.filter(row => row.date >= from && row.date <= to);
+    const sum = kind => shown.filter(kind).reduce((all, row) => all + row.pay, 0);
+    const rows = shown.map(({ date, service, category = 'Макіяж', pay, quantity = 1, product, payout, label, rowClass, when }, i) => {
+      const [year, month, day] = date.split('-');
+      const named = `${Number(day)} ${SALARY_MONTHS[month - 1]} ${year} 13:30`;
+      const [kind, shownDate, name] = label ? [rowClass, named, `<div>${label}</div><div>PID: 78</div>`]
+        : product ? ['worker-balance-salaryroll', named, `<div>Процент от продаж</div><div>${product} []</div>`]
+        : payout ? ['worker-balance-salary-paid', named, '<div>Выплата</div><div>PID: 77</div>']
+          : [rowClass, `<span class="salary_date_accrued">${day}.${month}.${year} 13:30:00</span>`, `<div class="service_name">${service}\n <span>${category}</span></div>`];
+      return `<tr${kind ? ` class="${kind}"` : ''}><td>${9000 + i}</td><td>${when ?? shownDate}</td><td><span class="salary_value">${pay}</span></td>
+        <td>${quantity}</td><td>${name}</td><td>Клієнтка Таємна</td><td>Test Studio</td><td>${pay * 2} (50%)</td></tr>`;
+    });
+    return { success: true, data: `<table class="table table-stripped"><tr><th>Дата</th><th>Години</th></tr><tr><td>${to}</td><td>8</td></tr></table>
+      <table class="table table-stripped"><thead><tr>${['ID', 'Дата', 'Заробітна плата', 'Кільк.', 'Назва', 'Клієнт', 'G.Bar', 'Сума'].map(t => `<th>${t}</th>`).join('')}</tr></thead>
+      <tbody>${rows.join('')}</tbody></table>
+      <div>Нараховано <b class="salary-amount-assessment">${total ?? sum(row => !row.payout)}</b></div>
+      <div>Виплачено <b class="salary-amount-paid">${sum(row => row.payout)}</b></div><div>Залишок <b class="salary-amount-saldo">12.5</b></div>` };
   };
 
   const server = http.createServer(async (req, res) => {
@@ -55,27 +81,32 @@ async function fakeGBar() {
       return res.writeHead(302, { Location: '/issue/master', 'Set-Cookie': `gbar_session=${session}` }).end();
     }
     const detailsId = url.pathname.match(/^\/issue\/details\/(\d+)$/)?.[1];
-    const known = detailsId ? req.headers['x-requested-with'] === 'XMLHttpRequest' : url.pathname === '/issue/master';
+    const isSalary = url.pathname === '/worker-schedule-salary';
+    const isPart = detailsId || isSalary;
+    const known = isPart ? req.headers['x-requested-with'] === 'XMLHttpRequest' : url.pathname === '/issue/master';
     if (!known || req.method !== 'GET') {
       gbar.unexpected.push(`${req.method} ${req.url}`);
       return res.writeHead(404).end();
     }
     if (detailsId) gbar.detailsAsked.push(detailsId);
+    const [from, to] = ['start', 'end'].map(end => url.searchParams.get(`worker_salary_date_${end}`));
+    if (isSalary) gbar.salaryAsked.push(`${from} ${to}`);
 
     const session = req.headers.cookie?.match(/gbar_session=(\w+)/)?.[1];
     // A session that looks fine in the login browser and is refused afterwards.
     const refused = gbar.uselessSessions && !req.headers['sec-fetch-mode'];
     if (refused || !gbar.sessions.has(session)) return res.writeHead(302, { Location: '/login' }).end();
     const date = url.searchParams.get('date');
-    if (date) gbar.asked.push(date);
-    const custom = detailsId ? gbar.details?.(detailsId) : gbar.page?.(date);
+    if (date && !isSalary) gbar.asked.push(date);
+    const custom = isSalary ? gbar.salaryPage?.() : detailsId ? gbar.details?.(detailsId) : gbar.page?.(date);
     if (custom === 500) return res.writeHead(500).end();
     if (custom === 'login') return res.writeHead(302, { Location: '/login' }).end();
     if (custom === 'drip') {
       const timer = setInterval(() => res.write(' '), 100);
       return res.on('close', () => clearInterval(timer));
     }
-    if (detailsId) return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(custom ?? details(detailsId)));
+    const part = isSalary && (!custom || custom.total !== undefined) ? salary(from, to, custom?.total) : custom ?? (detailsId && details(detailsId));
+    if (isPart) return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(part));
     const { text = table(date), title = gbar.title, end } = custom ?? {};
     html(text, title, end);
   });

@@ -24,8 +24,10 @@ process.channel?.unref();
 const SHORTER = { 500: 10, 1500: 10, 600000: 3000 };
 const realSetTimeout = setTimeout;
 global.setTimeout = (fn, ms, ...args) => realSetTimeout(fn, SHORTER[ms] ?? ms, ...args);
+// The long limit of the salary page stays longer than the others, so that a test can look at what happens meanwhile.
+const shortLimit = ms => Math.min(ms, ms >= 30_000 ? 5000 : 1000);
 const realLimit = AbortSignal.timeout;
-AbortSignal.timeout = ms => realLimit.call(AbortSignal, Math.min(ms, 1000));
+AbortSignal.timeout = ms => realLimit.call(AbortSignal, shortLimit(ms));
 
 const lookup = dns.lookup;
 dns.lookup = (host, ...rest) => {
@@ -36,7 +38,7 @@ dns.lookup = (host, ...rest) => {
 const axios = require(path.join(process.cwd(), 'node_modules', 'axios'));
 axios.interceptors.request.use(config => {
   // Only shortened, never added: a request without a time limit must hang here too.
-  if (config.timeout) config.timeout = Math.min(config.timeout, 1000);
+  if (config.timeout) config.timeout = shortLimit(config.timeout);
   config.url = config.url.replace('https://api.telegram.org', process.env.FAKE_TELEGRAM);
   return config;
 });

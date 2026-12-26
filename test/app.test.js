@@ -51,7 +51,7 @@ describe('app', { concurrency: 8 }, () => {
   check('sign-in: password per phone, cookie, sign-out here and everywhere', async box => {
     const app = await box.startApp();
     const stranger = createPhone(app);
-    for (const path of ['/api/schedule', '/api/push', '/api/widget-script', '/api/widget']) {
+    for (const path of ['/api/schedule', '/api/earnings', '/api/push', '/api/widget-script', '/api/widget']) {
       assert.equal((await stranger.get(path)).status, 401, path);
     }
     for (const path of ['/api/push', '/api/push/test', '/api/widget-key', '/api/sign-out']) {
@@ -122,7 +122,7 @@ describe('app', { concurrency: 8 }, () => {
     const app = await box.startApp();
     const phone = await signedInPhone(box, app);
     const caching = async path => (await phone.get(path)).cacheControl;
-    for (const path of ['/api/schedule', '/api/push', '/api/widget-script', '/api/widget', '/api/nothing']) {
+    for (const path of ['/api/schedule', '/api/earnings', '/api/push', '/api/widget-script', '/api/widget', '/api/nothing']) {
       assert.equal(await caching(path), 'no-store', path);
     }
     assert.equal(await caching('/app.js'), 'no-cache');
@@ -332,6 +332,23 @@ describe('app', { concurrency: 8 }, () => {
     assert.ok(fs.existsSync(box.data('app.json.broken')));
   });
 
+  check('earnings: only for a signed-in phone, once there are any, and never in the widget', async box => {
+    const app = await box.startApp();
+    const phone = await signedInPhone(box, app);
+    assert.equal((await phone.get('/api/schedule')).json.hasEarnings, false);
+    assert.equal((await phone.get('/api/earnings')).status, 503);
+
+    const earnings = { readAt: '2026-12-24T18:00:05Z', rows: [{ date: '2026-12-24', service: 'Вечірній ТОП', quantity: 1, pay: 4321 }] };
+    fs.writeFileSync(box.data('earnings.json'), JSON.stringify(earnings));
+    const { json, text } = await phone.get('/api/schedule');
+    assert.equal(json.hasEarnings, true);
+    assert.deepEqual((await phone.get('/api/earnings')).json, earnings);
+    const key = box.readData('app.json').widgetKey;
+    const widget = (await phone.get('/api/widget', { authorization: `Bearer ${key}`, cookie: '' })).text;
+    assert.doesNotMatch(text + widget + app.log, /4321/);
+    assert.equal((await createPhone(app).get('/api/earnings', { authorization: `Bearer ${key}` })).status, 401);
+  });
+
   check('widget: own key, today only, replaceable, last data without a connection', async box => {
     const app = await box.startApp({ APP_URL: 'https://app.example/' });
     const phone = await signedInPhone(box, app);
@@ -379,7 +396,7 @@ describe('app', { concurrency: 8 }, () => {
     let app = await box.startApp();
     const build = async () => JSON.parse((await (await fetch(`${app.url}/sw.js`)).text()).match(/BUILD = (.+);/)[1]);
     const before = await build();
-    for (const file of ['/', '/app.js', '/app.css', '/device.js', '/schedule.js', '/day.js', '/kit.js', '/fonts/unbounded-cyrillic.woff2', '/fonts/unbounded-latin.woff2']) assert.ok(before.files.includes(file), file);
+    for (const file of ['/', '/app.js', '/app.css', '/device.js', '/schedule.js', '/day.js', '/kit.js', '/earnings.js', '/earnings.css', '/fonts/unbounded-cyrillic.woff2', '/fonts/unbounded-latin.woff2']) assert.ok(before.files.includes(file), file);
     for (const file of before.files) assert.equal((await fetch(app.url + file)).status, 200, file);
     assert.equal((await fetch(`${app.url}/fonts/unbounded-latin.woff2`)).headers.get('content-type'), 'font/woff2');
     await app.stop();

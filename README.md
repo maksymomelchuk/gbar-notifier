@@ -12,7 +12,8 @@ Telegram notifications when bookings are created, changed, or cancelled in the G
 4. Compares with previous state to detect new/changed/cancelled bookings
 5. Sends Telegram messages in Ukrainian with the changes
 6. Sends a daily summary at 20:00 Kyiv time
-7. Auto-refreshes session cookies when they expire
+7. Reads what she earned (services and products sold) once a day after 20:00, for the app only; amounts never go to Telegram, the log or the widget
+8. Auto-refreshes session cookies when they expire
 
 ## Setup
 

@@ -93,7 +93,7 @@ async function createBox({ now, signedIn = true } = {}) {
     },
 
     async startApp(env) {
-      const port = await freePort();
+      const port = env?.APP_PORT ?? await freePort();
       const child = run('app/index.js', { APP_PORT: String(port), ...env });
       await until(() => child.log.includes('Schedule app:'), () => `the app to start:\n${child.log}`);
       child.url = `http://127.0.0.1:${port}`;
