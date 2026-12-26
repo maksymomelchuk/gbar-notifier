@@ -5,7 +5,7 @@
 const fs = require('fs');
 const http = require('http');
 const { createBox } = require('./box');
-const { kyivDate, kyivInstant, addDays } = require('../../dist/app/dates');
+const { kyivDate, kyivInstant, kyivTime, addDays } = require('../../dist/app/dates');
 const { previewSchedule } = require('../../dist/app/preview-data');
 const { previewEarnings } = require('../../dist/app/preview-earnings');
 
@@ -56,8 +56,9 @@ async function startPlay({ port } = {}) {
       fill('names');
       return poll();
     },
-    /** The poll of 20:00, which also reads the earnings. */
+    /** The poll of 20:00, which also reads the earnings. Later that evening it is a usual poll. */
     evening() {
+      if (kyivTime(now) >= '20:00') return poll();
       now = kyivInstant(today, '20:00');
       return box.poll(notifier, now.toISOString(), /Earnings updated|Could not read the earnings/);
     },

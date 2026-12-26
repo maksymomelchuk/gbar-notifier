@@ -1,7 +1,7 @@
 import * as cheerio from 'cheerio';
 import { kyivDate, kyivInstant, kyivTime, previousMonthStart } from './app/dates';
 import { Earnings, EarningsRow } from './app/types';
-import { EARNINGS_FILE, errorText, readJson, tryWriteJson } from './files';
+import { EARNINGS_FILE, errorText, readJson, writeJson } from './files';
 import { cellTexts, cleanText } from './scraper';
 
 const READ_AT = '20:00';
@@ -14,6 +14,11 @@ const TOLERANCE = 1;
 /** GBar puts the category right after the name, with only a space between them. */
 const CATEGORIES = ['Макіяж', 'Брови та вії', 'Дитячий макіяж', 'Додаткові матеріали'];
 const PRODUCT_LABEL = 'Процент от продаж';
+/** GBar's words for pay that is neither a service nor a product, and ours. Others are shown as they are. */
+const OTHER_LABELS: Record<string, string> = {
+  'Зарплата за месяц': 'Зарплата за місяць',
+  'Компенсація товарів майстрами': 'Компенсація товарів',
+};
 const MONTHS = [
   'січень', 'лютий', 'березень', 'квітень', 'травень', 'червень',
   'липень', 'серпень', 'вересень', 'жовтень', 'листопад', 'грудень',
@@ -30,6 +35,7 @@ export class EarningsReader {
   private saved?: Earnings;
   private attempts = 0;
   private triedAt = 0;
+  private isReading = false;
   /** The day or evening the attempts belong to. */
   private period = '';
   private alerted = false;
@@ -62,7 +68,9 @@ export class EarningsReader {
 
   /** Reads only when it is time to. Never throws. */
   async update(now: Date = new Date()): Promise<void> {
-    if (!this.isDue(now)) return;
+    // A first reading may still be running when the evening begins.
+    if (this.isReading || !this.isDue(now)) return;
+    this.isReading = true;
     this.attempts++;
     this.triedAt = now.getTime();
     const to = kyivDate(now);
@@ -72,18 +80,21 @@ export class EarningsReader {
       if (!rows.length && this.saved?.rows.some(row => row.date >= from)) {
         throw new Error('all earnings are gone at once');
       }
-      this.saved = { readAt: now.toISOString(), rows };
+      const earnings = { readAt: now.toISOString(), rows };
+      writeJson(this.file, earnings);
+      this.saved = earnings;
       this.alerted = false;
-      tryWriteJson(this.file, this.saved);
       console.log('Earnings updated');
     } catch (error) {
       console.error(`Could not read the earnings (attempt ${this.attempts} of ${MAX_ATTEMPTS}):`, errorText(error));
       if (error instanceof Unreliable && !this.alerted) this.alerted = await this.alert(error.message);
+    } finally {
+      this.isReading = false;
     }
   }
 }
 
-/** Her pay for services and sold products; throws if it doesn't add up to GBar's own total. */
+/** Everything GBar counts as her pay, deductions included; throws if it doesn't add up to GBar's own total. */
 export function parseSalary(html: string): EarningsRow[] {
   const $ = cheerio.load(html);
   const table = $('table.table-stripped').toArray().map(el => $(el)).find($table => $table.find('.salary_value').length);
@@ -95,16 +106,14 @@ export function parseSalary(html: string): EarningsRow[] {
     // Money paid out to her, not earned.
     if ($row.hasClass('worker-balance-salary-paid')) continue;
 
-    const isService = !$row.attr('class')?.trim() && $row.find('.service_name').length > 0;
-    const isProduct = $row.hasClass('worker-balance-salaryroll') && $row.text().includes(PRODUCT_LABEL);
     const cells = cellTexts($, $row);
     const date = parseDate(cells[header.indexOf('Дата')] ?? '');
     const pay = parseAmount($row.find('.salary_value').first().text());
-    // Anything unknown is left out, and the comparison below notices the missing amount.
-    if ((!isService && !isProduct) || !date || pay === undefined) continue;
+    // The comparison below notices the missing amount.
+    if (!date || pay === undefined) continue;
 
     const quantity = Math.max(1, Math.round(parseAmount(cells[header.indexOf('Кільк.')] ?? '') ?? 1));
-    rows.push({ date, ...(isService && { service: serviceName($row.find('.service_name').first().text()) }), quantity, pay });
+    rows.push({ date, ...kindOf($, $row, header.indexOf('Назва')), quantity, pay });
   }
 
   const total = parseAmount($('.salary-amount-assessment').first().text());
@@ -112,6 +121,14 @@ export function parseSalary(html: string): EarningsRow[] {
   const sum = rows.reduce((all, row) => all + row.pay, 0);
   if (Math.abs(sum - total) > TOLERANCE) throw new Unreliable('сума рядків не збігається з «Нараховано»');
   return rows;
+}
+
+function kindOf($: cheerio.CheerioAPI, $row: ReturnType<cheerio.CheerioAPI>, nameColumn: number): Pick<EarningsRow, 'service' | 'other'> {
+  const $service = $row.find('.service_name').first();
+  if (!$row.attr('class')?.trim() && $service.length) return { service: serviceName($service.text()) };
+  // Only the first line of the cell: details of the payment follow.
+  const label = $row.find('td').eq(nameColumn).contents().toArray().map(node => cleanText($(node).text())).find(Boolean) ?? 'Інше';
+  return label === PRODUCT_LABEL ? {} : { other: OTHER_LABELS[label] ?? label };
 }
 
 function serviceName(text: string): string {

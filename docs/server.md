@@ -43,7 +43,7 @@ After 5 failed checks in a row Maksym's test chat gets "Помилка скра�
 
 The service of each booking comes from its details in GBar (`/issue/details/<id>`), at most 5 bookings per check with a pause between them: once for a new or changed booking, then once a day. After a failure this pauses for an hour. It never logs in and never sends an alert; `pm2 logs gbar-notifier | grep "service of booking"` shows the reason.
 
-What she earned comes from the "Зарплата" page (`/worker-schedule-salary`): one request after the 20:00 check, for this month and the previous one, and one soon after the start if there is no `data/earnings.json` yet. After a failure it tries again about every 30 minutes, three attempts an evening in all, then the next day. It never logs in. The numbers are kept only if the rows add up to GBar's own "Нараховано". If they don't, the app keeps the last good ones and the test chat gets one message, "Заробіток не оновлено", without amounts: look at the page in GBar for a new kind of row and at `parseSalary` in `src/earnings.ts`. A new service category is not an error, it only shows up after the service name until it is added to `CATEGORIES` there. `pm2 logs gbar-notifier | grep -i earnings` shows how it went.
+What she earned comes from the "Зарплата" page (`/worker-schedule-salary`): one request after the 20:00 check, for this month and the previous one, and one soon after the start if there is no `data/earnings.json` yet. After a failure it tries again about every 30 minutes, three attempts an evening in all, then the next day. It never logs in. The numbers are kept only if the rows add up to GBar's own "Нараховано". If they don't, the app keeps the last good ones and the test chat gets one message, "Заробіток не оновлено", without amounts: look at the page in GBar and at `parseSalary` in `src/earnings.ts`. Every row counts except payouts ("Выплата"), deductions with their minus; a new kind of row is shown with GBar's own words until it is added to `OTHER_LABELS` there. A new service category is not an error, it only shows up after the service name until it is added to `CATEGORIES` there. `pm2 logs gbar-notifier | grep -i earnings` shows how it went.
 
 ## 2. Start the app
 
@@ -135,7 +135,7 @@ Add `TELEGRAM_BOOKINGS=off` to `.env`, then `pm2 restart gbar-notifier`. Alerts 
 
 ## Files in `data/` (never in git)
 
-`schedule.json` is what the app shows. `app.json` holds sessions, push subscriptions and keys. `phones.json` holds password hashes. `session.json` is the GBar session. `services.json` holds the service of each booking; if it is lost, it is read again. `earnings.json` holds her pay by day and service, without clients; if it is lost, it is read again within minutes. `bookings.json` and `watched-dates.json` are the notifier's memory.
+`schedule.json` is what the app shows. `app.json` holds sessions, push subscriptions and keys. `phones.json` holds password hashes. `session.json` is the GBar session. `services.json` holds the service of each booking; if it is lost, it is read again. `earnings.json` holds her pay by day and service, without clients; if it is lost, it is read again the next evening, or soon after a restart of the notifier. `bookings.json` and `watched-dates.json` are the notifier's memory.
 
 If `app.json` is lost, every phone has to sign in and turn on notifications again, and the widget script has to be copied again.
 

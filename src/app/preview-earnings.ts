@@ -59,5 +59,9 @@ export function previewEarnings(state: string, realNow: Date): Earnings & { now:
     const like = date === today && !dayRows(date, extra).length ? addDays(date, -1) : date;
     rows.push(...dayRows(like, extra).map(row => ({ ...row, date })));
   }
+  if (state === 'earn-kinds') {
+    rows.push({ date: `${month}-03`, other: 'Зарплата за місяць', quantity: 1, pay: 2950 });
+    rows.push({ date: lastDay, other: 'Компенсація товарів', quantity: 1, pay: -3234 });
+  }
   return { now: now.toISOString(), readAt: kyivInstant(lastDay, '20:00').toISOString(), rows };
 }

@@ -81,4 +81,5 @@
 .source > * { position: relative; }
 .source strong { font-size: 17px; overflow-wrap: anywhere; }
 .source > b { font: 650 18px/1.2 var(--display); letter-spacing: -0.05em; white-space: nowrap; }
+.deductions { margin-top: 8px; }
 .more { display: block; width: 100%; min-height: 50px; margin-top: 4px; font-weight: 650; }

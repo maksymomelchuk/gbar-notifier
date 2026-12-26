@@ -23,8 +23,8 @@ const genitive = month => dayAndMonth(`${month}-01`).split(' ')[1];
 const mondayOf = date => addDays(date, -((utc(date).getUTCDay() + 6) % 7));
 
 export const monthName = month => MONTHS[Number(month.slice(5)) - 1];
-/** 18420 → "18 420 ₴", with spaces that don't break the line. */
-export const money = n => `${String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, '\u00a0')}\u00a0₴`;
+/** 18420 → "18 420 ₴", -950 → "−950 ₴", with spaces that don't break the line. */
+export const money = n => `${Math.round(n) < 0 ? '−' : ''}${String(Math.abs(Math.round(n))).replace(/\B(?=(\d{3})+$)/g, '\u00a0')}\u00a0₴`;
 export const servicesLabel = n => plural(n, 'послуга', 'послуги', 'послуг');
 export const times = n => plural(n, 'раз', 'рази', 'разів');
 
@@ -38,11 +38,11 @@ function sum(rows) {
   return { pay, count, isEmpty: !rows.length };
 }
 
-/** `earnings` is what the server sends; `month` is "2026-12", this month if left out. */
+/** `earnings` is what the server sends; `month` is "2026-12". Anything but this month and the previous one means this month. */
 export function figures(earnings, now, month) {
   const { date: today, time } = kyiv(now);
   const thisMonth = monthOf(today);
-  month ??= thisMonth;
+  if (!month || month < monthBefore(thisMonth)) month = thisMonth;
   const isThisMonth = month === thisMonth;
 
   const read = kyiv(new Date(earnings.readAt));
@@ -57,15 +57,16 @@ export function figures(earnings, now, month) {
     return { date, day: i + 1, ...of, kind: date > lastDay ? 'unknown' : isEmpty ? 'free' : 'worked' };
   });
   const known = days.filter(d => d.date <= lastDay);
-  const best = known.reduce((top, d) => (d.kind === 'worked' && d.pay >= (top?.pay ?? 0) ? d : top), undefined);
+  const best = known.reduce((top, d) => (d.pay > 0 && d.pay >= (top?.pay ?? 0) ? d : top), undefined);
   const rowsOf = wanted => rows.filter(row => monthOf(row.date) === wanted);
   const inMonth = rowsOf(month);
   const otherMonth = isThisMonth ? monthBefore(month) : thisMonth;
 
   const byName = new Map();
-  for (const { service: name = PRODUCTS, pay, quantity } of inMonth) {
-    const entry = byName.get(name) ?? { name, pay: 0, quantity: 0 };
-    byName.set(name, { name, pay: entry.pay + pay, quantity: entry.quantity + quantity });
+  for (const { service, other, pay, quantity } of inMonth) {
+    const name = service ?? other ?? PRODUCTS;
+    const entry = byName.get(name) ?? { name, pay: 0, quantity: 0, isCounted: !other };
+    byName.set(name, { ...entry, pay: entry.pay + pay, quantity: entry.quantity + quantity });
   }
   const sources = [...byName.values()].sort((a, b) => b.pay - a.pay);
 
@@ -73,7 +74,9 @@ export function figures(earnings, now, month) {
   const weeksAgo = daysBetween(monday, mondayOf(today)) / 7;
 
   return {
-    today, month, isThisMonth, lastDay, days, best, sources,
+    today, month, isThisMonth, lastDay, days, best,
+    sources: sources.filter(s => s.pay >= 0),
+    deductions: sources.filter(s => s.pay < 0),
     total: sum(inMonth),
     span: spanLabel(month, known, isThisMonth),
     status: `Станом на ${dayWord(lastDay, today)}${lastDay === read.date ? `, ${read.time}` : ''}`,
@@ -102,7 +105,7 @@ function ahead(between, month, lastDay) {
   const sameDay = Math.min(dayOf(lastDay), daysIn(before));
   const then = between(`${before}-01`, `${before}-${String(sameDay).padStart(2, '0')}`);
   const more = between(`${month}-01`, lastDay).pay - then.pay;
-  if (!then.pay || more < then.pay * 0.01) return;
+  if (then.pay <= 0 || more < then.pay * 0.01) return;
   const whole = sameDay === daysIn(before);
   return { more, than: whole ? `ніж за весь ${monthName(before)}` : `ніж за ці ж дні ${genitive(before)}` };
 }

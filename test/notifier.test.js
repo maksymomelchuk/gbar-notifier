@@ -391,6 +391,28 @@ describe('notifier', { concurrency: 8 }, () => {
     assert.ok(!box.telegram.messages.some(m => /350|Таємна/.test(m.text)));
   });
 
+  check('earnings: deductions, a monthly pay and unknown kinds count as in GBar', {}, async box => {
+    const roll = 'worker-balance-salaryroll';
+    box.gbar.salary = [
+      paid('2026-12-24', 500),
+      { date: '2026-12-24', product: 'Туш для вій', pay: 35.5 },
+      { date: '2026-12-01', label: 'Зарплата за месяц', rowClass: ` ${roll}`, pay: 120.5 },
+      { date: '2026-12-20', label: 'Компенсація товарів майстрами', rowClass: 'worker-balance-salary-fine', pay: -1234 },
+      { date: '2026-12-21', label: 'Премія', rowClass: 'worker-balance-bonus', pay: 70 },
+      { date: '2026-12-22', payout: true, pay: 7777 },
+    ];
+    const notifier = await box.startNotifier();
+    await until(() => /Earnings updated/.test(notifier.log), 'the first reading');
+    assert.deepEqual(box.readData('earnings.json').rows, [
+      { date: '2026-12-24', service: 'Вечірній ТОП', quantity: 1, pay: 500 },
+      { date: '2026-12-24', quantity: 1, pay: 35.5 },
+      { date: '2026-12-01', other: 'Зарплата за місяць', quantity: 1, pay: 120.5 },
+      { date: '2026-12-20', other: 'Компенсація товарів', quantity: 1, pay: -1234 },
+      { date: '2026-12-21', other: 'Премія', quantity: 1, pay: 70 },
+    ]);
+    assert.deepEqual(earningsAlerts(box), []);
+  });
+
   check('earnings: once an evening, after the summary, which never waits for them', { now: '2026-12-25T17:51:00Z' }, async box => {
     box.gbar.salary = [paid('2026-12-24', 100)];
     const notifier = await box.startNotifier();
@@ -411,6 +433,34 @@ describe('notifier', { concurrency: 8 }, () => {
     await box.poll(notifier, '2026-12-26T18:00:00Z', earningsDone);
     assert.equal(box.gbar.salaryAsked.length, 4);
     assert.deepEqual(box.gbar.unexpected, []);
+  });
+
+  check('earnings: a first reading just before 20:00 does not hold up the check and the summary', { now: '2026-12-25T17:59:30Z' }, async box => {
+    box.gbar.salaryPage = () => 'drip';
+    const notifier = await box.startNotifier();
+    await readEarnings(box, 1);
+    const log = await box.poll(notifier, '2026-12-25T18:00:00Z', /Evening summary sent/);
+    assert.match(log, /Polling for booking changes/);
+    // A stuck turn is let go after a while, with an error.
+    assert.doesNotMatch(notifier.log, /Error:/);
+    assert.doesNotMatch(notifier.log, earningsDone);
+    assert.equal(box.gbar.salaryAsked.length, 1);
+  });
+
+  check('earnings: a reading that could not be saved is tried again', { now: '2026-12-25T17:51:00Z' }, async box => {
+    box.gbar.salary = [paid('2026-12-24', 100)];
+    const notifier = await box.startNotifier();
+    await until(() => earningsDone.test(notifier.log), 'the first reading');
+    // Nothing can be written over a folder.
+    fs.rmSync(box.data('earnings.json'));
+    fs.mkdirSync(box.data('earnings.json'));
+    const log = await box.poll(notifier, '2026-12-25T18:00:00Z', earningsDone);
+    assert.match(log, /attempt 1 of 3/);
+    assert.doesNotMatch(log, /Earnings updated/);
+    fs.rmdirSync(box.data('earnings.json'));
+    await box.poll(notifier, '2026-12-25T18:30:00Z', /Earnings updated/);
+    assert.equal(box.readData('earnings.json').rows.length, 1);
+    assert.deepEqual(earningsAlerts(box), []);
   });
 
   check('earnings: a restart does not read them again', { now: '2026-12-25T18:02:00Z' }, async box => {
@@ -456,9 +506,9 @@ describe('notifier', { concurrency: 8 }, () => {
     await until(() => /Earnings updated/.test(notifier.log), 'the first reading');
     const before = box.readData('earnings.json');
 
-    // A kind of row nobody has seen: counted by GBar, not by us.
+    // A row that can't be read: counted by GBar, not by us.
     box.gbar.salaryPage = undefined;
-    box.gbar.salary.push({ ...paid('2026-12-25', 432), rowClass: 'worker-bonus' });
+    box.gbar.salary.push({ ...paid('2026-12-25', 432), when: 'скоро' });
     await box.poll(notifier, '2026-12-25T18:00:00Z', /attempt 1 of 3/);
     box.gbar.salaryPage = () => ({ total: '11,832.5' });
     await box.poll(notifier, '2026-12-25T18:30:00Z', /attempt 2 of 3/);

@@ -55,6 +55,34 @@ it('on 1 January the previous month is December of the old year', () => {
   assert.deepEqual([evening.span, evening.total.pay, evening.week.pay], ['1 січня', 50, 350]);
 });
 
+it('a month that is no longer this or the previous one gives way to this month', () => {
+  const month = (chosen, now) => figures({ readAt: '2026-12-31T18:00:05Z', rows: [] }, new Date(now), chosen).month;
+  assert.equal(month('2026-11', '2026-12-31T21:59:00Z'), '2026-11');
+  assert.equal(month('2026-11', '2026-12-31T22:01:00Z'), '2027-01');
+  assert.equal(month('2026-12', '2026-12-31T22:01:00Z'), '2026-12');
+});
+
+it('other pay is an entry of its own, a deduction stands apart, and neither is a service', () => {
+  const rows = [row('2026-12-03', 500), { date: '2026-12-04', other: 'Зарплата за місяць', pay: 850, quantity: 1 },
+    { date: '2026-12-04', pay: 40, quantity: 1 }, { date: '2026-12-05', other: 'Компенсація товарів', pay: -1234, quantity: 1 }];
+  const view = figures({ readAt: '2026-12-24T18:00:05Z', rows }, new Date('2026-12-24T18:01:00Z'));
+  assert.deepEqual(view.sources.map(s => [s.name, s.pay, s.isCounted]), [['Зарплата за місяць', 850, false], ['Вечірній ТОП', 500, true], ['Продаж товарів', 40, true]]);
+  assert.deepEqual(view.deductions.map(s => [s.name, plain(money(s.pay))]), [['Компенсація товарів', '−1 234 ₴']]);
+  assert.deepEqual([view.total.pay, view.total.count], [156, 1]);
+  assert.equal(plain(money(-0.4)), '0 ₴');
+});
+
+it('a day, a week or a month at zero or below is never the best and is not compared', () => {
+  const fine = (date, pay) => ({ date, other: 'Компенсація товарів', pay, quantity: 1 });
+  const at = rows => figures({ readAt: '2026-12-24T18:00:05Z', rows }, new Date('2026-12-24T18:01:00Z'));
+  const view = at([row('2026-11-03', 100), fine('2026-11-04', -300), row('2026-12-03', 50), row('2026-12-23', 100), fine('2026-12-23', -100), fine('2026-12-24', -900)]);
+  assert.equal(view.best.date, '2026-12-03');
+  assert.deepEqual(view.days.slice(22, 24).map(d => [d.kind, d.pay]), [['worked', 0], ['worked', -900]]);
+  assert.deepEqual([view.total.pay, view.week.pay, view.recent.pay, view.ahead, view.otherTotal.pay], [-850, -900, -900, undefined, -200]);
+  const only = at([fine('2026-12-24', -900)]);
+  assert.deepEqual([only.best, only.sources.length, only.deductions.length], [undefined, 0, 1]);
+});
+
 it('compares with the previous month only when it is ahead', () => {
   const view = (december, day = 24) => figures({ readAt: `2026-12-${day}T18:00:05Z`, rows: [row('2026-11-05', 100), row('2026-11-28', 900), row('2026-12-03', december)] },
     new Date(`2026-12-${day}T18:01:00Z`)).ahead;

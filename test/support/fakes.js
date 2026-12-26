@@ -43,17 +43,19 @@ async function fakeGBar() {
       <tbody>${rows.join('')}<tr><td></td><td>Сумарна тривалість</td><td></td><td>80.00</td><td></td></tr></tbody></table>` };
   };
 
-  // { date, service, category, pay, quantity } is a service; `product` and `payout` make the other two kinds of rows.
+  // { date, service, category, pay, quantity } is a service; `product`, `payout` and
+  // `label` with `rowClass` make the other kinds of rows. `when` replaces the date.
   const salary = (from, to, total) => {
     const shown = gbar.salary.filter(row => row.date >= from && row.date <= to);
     const sum = kind => shown.filter(kind).reduce((all, row) => all + row.pay, 0);
-    const rows = shown.map(({ date, service, category = 'Макіяж', pay, quantity = 1, product, payout, rowClass }, i) => {
+    const rows = shown.map(({ date, service, category = 'Макіяж', pay, quantity = 1, product, payout, label, rowClass, when }, i) => {
       const [year, month, day] = date.split('-');
       const named = `${Number(day)} ${SALARY_MONTHS[month - 1]} ${year} 13:30`;
-      const [kind, when, name] = product ? ['worker-balance-salaryroll', named, `<div>Процент от продаж</div><div>${product} []</div>`]
+      const [kind, shownDate, name] = label ? [rowClass, named, `<div>${label}</div><div>PID: 78</div>`]
+        : product ? ['worker-balance-salaryroll', named, `<div>Процент от продаж</div><div>${product} []</div>`]
         : payout ? ['worker-balance-salary-paid', named, '<div>Выплата</div><div>PID: 77</div>']
           : [rowClass, `<span class="salary_date_accrued">${day}.${month}.${year} 13:30:00</span>`, `<div class="service_name">${service}\n <span>${category}</span></div>`];
-      return `<tr${kind ? ` class="${kind}"` : ''}><td>${9000 + i}</td><td>${when}</td><td><span class="salary_value">${pay}</span></td>
+      return `<tr${kind ? ` class="${kind}"` : ''}><td>${9000 + i}</td><td>${when ?? shownDate}</td><td><span class="salary_value">${pay}</span></td>
         <td>${quantity}</td><td>${name}</td><td>Клієнтка Таємна</td><td>Test Studio</td><td>${pay * 2} (50%)</td></tr>`;
     });
     return { success: true, data: `<table class="table table-stripped"><tr><th>Дата</th><th>Години</th></tr><tr><td>${to}</td><td>8</td></tr></table>

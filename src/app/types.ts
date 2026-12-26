@@ -39,10 +39,11 @@ export interface ScheduleAnswer extends Schedule {
 export interface EarningsRow {
   /** Kyiv calendar date, "2026-01-31" */
   date: string;
-  /** Missing for her percent from a product sold. */
+  /** A row has a service, or a name for something else; a percent from a product sold has neither. */
   service?: string;
+  other?: string;
   quantity: number;
-  /** Her pay in hryvnias, not the price for the client. */
+  /** Her pay in hryvnias, not the price for the client. Below zero if it was taken from her. */
   pay: number;
 }
 

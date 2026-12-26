@@ -60,7 +60,9 @@ export async function showEarnings(root, { load, onBack, from }) {
 
   refreshOpen = async () => {
     if (!screen.isConnected || !data) return;
-    data = await load() ?? data;
+    const answer = await load();
+    // Answers may come in another order than they were asked for.
+    if (answer?.readAt >= data.readAt) data = answer;
     if (screen.isConnected) draw();
   };
   await open(from);
@@ -83,7 +85,7 @@ function page(view) {
     view.isThisMonth && recent(view),
     lastMonthButton(view),
     view.best && chart(view),
-    view.sources.length > 0 && sources(view));
+    view.sources.length + view.deductions.length > 0 && sources(view));
 }
 
 /** "2 140 ₴" with a sign smaller than the number. */
@@ -149,7 +151,7 @@ function chart(view) {
   });
   const known = view.days.filter(day => day.kind !== 'unknown');
   // The best day is worth naming only among several.
-  const hasBest = known.filter(day => day.kind === 'worked').length > 2;
+  const hasBest = known.filter(day => day.pay > 0).length > 2;
   let chosen;
   let touch;
 
@@ -199,10 +201,10 @@ function chart(view) {
 const breakable = name => name.replaceAll('+', '+\u200b');
 
 function sources(view) {
-  const top = view.sources[0].pay;
-  const row = ({ name, pay, quantity }) => {
+  const top = view.sources[0]?.pay;
+  const row = ({ name, pay, quantity, isCounted }) => {
     const el = h('li', { class: 'source' },
-      h('div', { class: 'who' }, h('strong', {}, breakable(name)), h('small', {}, times(quantity))),
+      h('div', { class: 'who' }, h('strong', {}, breakable(name)), isCounted && h('small', {}, times(quantity))),
       h('b', {}, money(pay)));
     el.style.setProperty('--v', pay > 0 ? pay / top : 0);
     return el;
@@ -212,5 +214,8 @@ function sources(view) {
   const more = rest.length > 0 && h('button', {
     class: 'more', onclick: () => { more.remove(); list.append(...rest.map(row)); },
   }, `Показати ще ${rest.length}`);
-  return h('section', { class: 'sources' }, h('h2', {}, 'Що принесло найбільше'), list, more);
+  return h('section', { class: 'sources' },
+    top !== undefined && [h('h2', {}, 'Що принесло найбільше'), list, more],
+    // Never behind the button: without them the total can't be understood.
+    view.deductions.length > 0 && h('ul', { class: 'list deductions' }, view.deductions.map(row)));
 }

@@ -318,9 +318,10 @@ function regularCheck(): Promise<void> {
   return inTurn(async () => {
     const currentBookings = await poll();
     if (!currentBookings) return;
-    // In turns of their own, so that the 20:00 summary doesn't wait for them.
+    // In a turn of its own, so that the 20:00 summary doesn't wait for it.
     void inTurn(() => updateServices(currentBookings));
-    void inTurn(() => earnings.update());
+    // After everything that waits now, but not in a turn: nothing may wait for the earnings.
+    void queue.then(() => earnings.update());
   });
 }
 
