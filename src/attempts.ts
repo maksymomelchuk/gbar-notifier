@@ -35,13 +35,18 @@ export class Attempts {
     return this.count < MAX_ATTEMPTS && now.getTime() - this.triedAt >= RETRY_AFTER_MS;
   }
 
+  /** It works again, so the next failure is worth an alert. */
+  worked(): void {
+    this.alerted = false;
+  }
+
   /** Never throws. */
   async run(now: Date, { what, problem, meanwhile }: Reading, read: () => Promise<void>): Promise<void> {
     this.count++;
     this.triedAt = now.getTime();
     try {
       await read();
-      this.alerted = false;
+      this.worked();
     } catch (error) {
       console.error(`Could not read ${what} (attempt ${this.count} of ${MAX_ATTEMPTS}):`, errorText(error));
       if (error instanceof Unreliable && !this.alerted) this.alerted = await this.alert(`${problem}: ${error.message}. ${meanwhile}`);

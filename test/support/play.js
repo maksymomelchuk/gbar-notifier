@@ -9,8 +9,8 @@ const { kyivDate, kyivInstant, kyivTime, addDays } = require('../../dist/app/dat
 const { previewSchedule } = require('../../dist/app/preview-data');
 const { previewEarnings } = require('../../dist/app/preview-earnings');
 
-async function startPlay({ port, paid = 5000 } = {}) {
-  const today = kyivDate();
+/** With `isMorning` nothing of today is finished or paid yet, see `finish`. */
+async function startPlay({ port, paid = 5000, today = kyivDate(), isMorning = false } = {}) {
   let now = kyivInstant(today, '12:10');
   const box = await createBox({ now: now.toISOString() });
   const ids = new Map();
@@ -33,6 +33,7 @@ async function startPlay({ port, paid = 5000 } = {}) {
   box.gbar.salary = [...Object.values(old.months).flat(), ...earnings.rows]
     .map(({ other, ...row }) => (other ? { ...row, label: other, rowClass: 'worker-balance-salary-fine' } : row.service ? row : { ...row, product: 'Туш' }));
   if (paid) box.gbar.salary.push({ date: addDays(today, -12), payout: true, pay: paid });
+  if (isMorning) box.gbar.salary = box.gbar.salary.filter(row => row.date !== today);
   // The months before were settled.
   box.gbar.balanceBefore = -box.gbar.salary.filter(row => !row.payout && row.date < `${today.slice(0, 7)}-01`).reduce((sum, row) => sum + row.pay, 0);
 
@@ -46,6 +47,10 @@ async function startPlay({ port, paid = 5000 } = {}) {
     const half = 30 * 60_000;
     now = new Date((Math.floor(now.getTime() / half) + 1) * half);
     return box.poll(notifier, now.toISOString());
+  };
+  const readEarningsAt = time => {
+    now = kyivInstant(today, time);
+    return box.poll(notifier, now.toISOString(), /Earnings updated|Could not read the earnings/);
   };
   const commands = {
     /** One new booking. */
@@ -65,11 +70,17 @@ async function startPlay({ port, paid = 5000 } = {}) {
     /** The poll of 20:00, which also reads the earnings. Later that evening it is a usual poll. */
     evening() {
       if (kyivTime(now) >= '20:00') return poll();
-      now = kyivInstant(today, '20:00');
-      return box.poll(notifier, now.toISOString(), /Earnings updated|Could not read the earnings/);
+      return readEarningsAt('20:00');
     },
     /** One more check with nothing new; the first few read the old months. */
     poll,
+    /** The next visit of today is over at this time, and these rows of the salary page come with it. */
+    finish(time, ...rows) {
+      const visit = box.gbar.days[today].find(b => !b.done);
+      if (visit) visit.done = true;
+      box.gbar.salary.push(...rows.map(row => ({ date: today, ...row })));
+      return readEarningsAt(time);
+    },
     idOf: name => id(name),
     now: () => now,
     subscribe: () => box.push.subscribe(),

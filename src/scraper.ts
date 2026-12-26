@@ -91,6 +91,7 @@ export default class GBarScraper {
           time: timeText,
           client: clientName,
           rawDate: date,
+          isFinished: $row.hasClass('visit-completed') || undefined,
         });
       }
     });

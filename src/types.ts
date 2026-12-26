@@ -4,6 +4,8 @@ export interface Booking {
   time: string;
   client: string;
   rawDate: string;
+  /** GBar marks the visit as completed. Only a sign to look at her pay, never a change of the booking. */
+  isFinished?: boolean;
 }
 
 /**

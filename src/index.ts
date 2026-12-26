@@ -336,7 +336,7 @@ function regularCheck(withSummary: boolean = false): Promise<void> {
     // In a turn of its own, so that a slow one is not taken for a check that hangs.
     void inTurn(updateServices);
     // After everything that waits now, but not in a turn: nothing may wait for the earnings.
-    void queue.then(() => earnings.update());
+    void queue.then(() => earnings.update(new Date(), currentBookings));
   });
 }
 

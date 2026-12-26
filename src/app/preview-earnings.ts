@@ -70,7 +70,8 @@ export function previewEarnings(state: string, realNow: Date): { earnings: Earni
   if (state === 'earn-start') today = `${nextMonth}-01`;
 
   const isEvening = state === 'earn-evening' || state === 'earn-free';
-  const now = kyivInstant(today, isEvening ? '20:40' : kyivTime(realNow));
+  const isDay = state === 'earn-today' || state === 'earn-today-first';
+  const now = kyivInstant(today, isEvening ? '20:40' : isDay ? '17:10' : kyivTime(realNow));
 
   const lastDay = isEvening ? today : addDays(today, state === 'earn-late' ? -2 : -1);
   const month = today.slice(0, 7);
@@ -87,6 +88,14 @@ export function previewEarnings(state: string, realNow: Date): { earnings: Earni
     rows.push({ date: `${month}-03`, other: 'Зарплата за місяць', quantity: 1, pay: 2950 });
     rows.push({ date: lastDay, other: 'Компенсація товарів', quantity: 1, pay: -3234 });
   }
+  if (isDay) {
+    rows.push({ date: today, service: 'Вечірній ТОП', quantity: 1, pay: 460 });
+    if (state === 'earn-today') {
+      rows.push({ date: today, service: 'Ламінування/фарбування вій/брів паралельно ТОП', quantity: 1, pay: 787.5 });
+      rows.push({ date: today, quantity: 1, pay: 87.5 });
+      rows.push({ date: today, other: 'Компенсація товарів', quantity: 1, pay: -120 });
+    }
+  }
   // An advance in the middle of the month, as usual.
   const isPaid = lastDay >= `${month}-14` && state !== 'earn-unpaid';
   const earned = rows.filter(row => row.date.startsWith(month)).reduce((sum, row) => sum + row.pay, 0);
@@ -100,5 +109,5 @@ export function previewEarnings(state: string, realNow: Date): { earnings: Earni
     delete old.emptyYear;
     for (const read of Object.keys(old.months)) if (read < '2026') delete old.months[read];
   }
-  return { earnings: { now: now.toISOString(), readAt: kyivInstant(lastDay, '20:00').toISOString(), rows, balance, payouts }, old };
+  return { earnings: { now: now.toISOString(), readAt: (isDay ? kyivInstant(today, '16:45') : kyivInstant(lastDay, '20:00')).toISOString(), rows, balance, payouts }, old };
 }

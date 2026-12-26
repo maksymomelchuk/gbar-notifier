@@ -4,8 +4,9 @@ const { it, before } = require('node:test');
 
 let figures;
 let money;
+let exactMoney;
 before(async () => {
-  ({ figures, money } = await import('../public/earnings-figures.js'));
+  ({ figures, money, exactMoney } = await import('../public/earnings-figures.js'));
 });
 const row = (date, pay, service = 'Вечірній ТОП') => ({ date, pay, service, quantity: 1 });
 const plain = value => JSON.parse(JSON.stringify(value).replaceAll('\u00a0', ' '));
@@ -23,17 +24,18 @@ it('products are one entry among the services, part of the total and not of the 
   assert.equal(plain(money(12345.5)), '12 346 ₴');
 });
 
+const SOON = 'незабаром після закриття візиту в GBar';
 it('says what the numbers cover: by day, in the evening, and after a reading in the daytime', () => {
   const at = (readAt, now) => {
     const { status, recent, todayComes, daysLate } = figures({ readAt, rows: [] }, new Date(now));
     return [status, recent.label, todayComes, daysLate];
   };
-  assert.deepEqual(at('2026-12-24T18:00:05Z', '2026-12-25T10:00:00Z'), ['Станом на вчора, 20:00', 'Вчора', 'після 20:00', 0]);
+  assert.deepEqual(at('2026-12-24T18:00:05Z', '2026-12-25T10:00:00Z'), ['Станом на вчора, 20:00', 'Вчора', SOON, 0]);
   assert.deepEqual(at('2026-12-24T18:00:05Z', '2026-12-25T18:00:10Z'), ['Станом на вчора, 20:00', 'Вчора', 'скоро', 0]);
   assert.deepEqual(at('2026-12-25T18:00:05Z', '2026-12-25T18:01:00Z'), ['Станом на сьогодні, 20:00', 'Сьогодні', undefined, 0]);
-  assert.deepEqual(at('2026-12-25T18:00:05Z', '2026-12-25T22:01:00Z'), ['Станом на вчора, 20:00', 'Вчора', 'після 20:00', 0]);
-  assert.deepEqual(at('2026-12-25T09:00:00Z', '2026-12-25T10:00:00Z'), ['Станом на вчора', 'Вчора', 'після 20:00', 0]);
-  assert.deepEqual(at('2026-12-23T18:00:05Z', '2026-12-25T10:00:00Z'), ['Станом на 23 грудня, 20:00', '23 грудня', 'після 20:00', 1]);
+  assert.deepEqual(at('2026-12-25T18:00:05Z', '2026-12-25T22:01:00Z'), ['Станом на вчора, 20:00', 'Вчора', SOON, 0]);
+  assert.deepEqual(at('2026-12-25T09:00:00Z', '2026-12-25T10:00:00Z'), ['Станом на сьогодні, 11:00', 'Вчора', SOON, 0]);
+  assert.deepEqual(at('2026-12-23T18:00:05Z', '2026-12-25T10:00:00Z'), ['Станом на 23 грудня, 20:00', '23 грудня', SOON, 1]);
 });
 
 it('names the next attempt, also while the evening still has some left', () => {
@@ -86,7 +88,7 @@ it('a day, a week or a month at zero or below is never the best and is not compa
 it('compares with the previous month only when it is ahead', () => {
   const view = (december, day = 24) => figures({ readAt: `2026-12-${day}T18:00:05Z`, rows: [row('2026-11-05', 100), row('2026-11-28', 900), row('2026-12-03', december)] },
     new Date(`2026-12-${day}T18:01:00Z`)).ahead;
-  assert.deepEqual(view(150), { more: 50, than: 'ніж за ці ж дні листопада' });
+  assert.deepEqual(view(150), { more: 50, days: undefined, than: 'ніж за ці ж дні листопада' });
   assert.equal(view(90), undefined);
 });
 
@@ -134,4 +136,39 @@ it('what is still to be paid is the figure of GBar, only on this month', () => {
   assert.equal(view(17708, paid, '2026-11'), undefined);
   // A payout changes nothing in what was earned.
   assert.equal(figures({ ...december, balance: 1, payouts: paid }, noon).total.pay, 700);
+});
+
+it('during the day: today so far is shown, but never taken for a whole day', () => {
+  const at = (readAt, now, rows) => figures({ readAt, rows }, new Date(now));
+  const before = [row('2026-11-05', 100), row('2026-11-28', 900), row('2026-12-03', 150), row('2026-12-24', 10)];
+  const noon = at('2026-12-25T11:35:00Z', '2026-12-25T11:50:00Z', [...before, row('2026-12-25', 40)]);
+  assert.deepEqual([noon.status, noon.recent.label, noon.recent.pay, noon.week.pay, noon.total.pay], ['Станом на сьогодні, 13:35', 'Сьогодні', 40, 50, 200]);
+  assert.deepEqual([noon.todayComes, noon.daysLate, noon.span], [undefined, 0, '1–25 грудня']);
+  // 1 to 24 December against 1 to 24 November: today is left out on both sides.
+  assert.deepEqual(noon.ahead, { more: 60, days: '1–24 грудня', than: 'ніж за ці ж дні листопада' });
+
+  // A reading that found nothing of today yet: yesterday stays, and today is not a free day.
+  const early = at('2026-12-25T08:00:00Z', '2026-12-25T08:05:00Z', before);
+  assert.deepEqual([early.status, early.recent.label, early.todayComes, early.days[24].kind], ['Станом на сьогодні, 10:00', 'Вчора', SOON, 'unknown']);
+  assert.deepEqual(early.days[24].lines, []);
+
+  // The evening could not be read: from the end of its attempts on that is said, also the day after.
+  const rows = [...before, row('2026-12-25', 40)];
+  assert.equal(at('2026-12-25T11:35:00Z', '2026-12-25T18:30:00Z', rows).daysLate, 0);
+  assert.equal(at('2026-12-25T11:35:00Z', '2026-12-25T19:20:00Z', rows).daysLate, 1);
+  const after = at('2026-12-25T11:35:00Z', '2026-12-26T08:00:00Z', rows);
+  assert.deepEqual([after.status, after.wholeDay, after.recent.label, after.daysLate], ['Станом на вчора, 13:35', '2026-12-24', 'Вчора', 1]);
+  // Nor is its month whole then.
+  const january = at('2026-12-31T11:35:00Z', '2027-01-01T08:00:00Z', [...before, row('2026-12-31', 40)]);
+  assert.equal(january.years.find(y => y.year === '2026').isWhole, false);
+});
+
+it('a day line by line, in the order of GBar, adds up to its sum', () => {
+  const day = '2026-12-25';
+  const rows = [row('2026-12-24', 5), row(day, 460), row(day, 787.5, 'Ламінування вій'), { date: day, pay: 87.5, quantity: 1 }, { date: day, other: 'Компенсація товарів', pay: -1120.4, quantity: 1 }, row(day, 460)];
+  const view = figures({ readAt: '2026-12-25T11:35:00Z', rows }, new Date('2026-12-25T11:50:00Z'));
+  const lines = view.days[24].lines.map(l => [l.name, plain(exactMoney(l.pay))]);
+  assert.deepEqual(lines, [['Вечірній ТОП', '460 ₴'], ['Ламінування вій', '787,50 ₴'], ['Продаж товарів', '87,50 ₴'], ['Компенсація товарів', '−1 120,40 ₴'], ['Вечірній ТОП', '460 ₴']]);
+  assert.ok(Math.abs(view.days[24].lines.reduce((sum, l) => sum + l.pay, 0) - view.recent.pay) < 0.001);
+  assert.deepEqual(view.days[23].lines, [{ name: 'Вечірній ТОП', pay: 5 }]);
 });

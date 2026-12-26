@@ -20,6 +20,7 @@ async function body(req) {
 /**
  * Stands in for pro.gbar.com.ua. `days` holds the bookings, `logins` counts what the account owner
  * would be told. `asked` and `detailsAsked` hold what was read, `unexpected` everything else.
+ * A booking with `done` is marked as a finished visit.
  * `page(date)` and `details(id)` may return 500, 'drip' for an answer that never ends, 'login', or changed parts:
  * { text, title, end } of a page, or the whole JSON of the details.
  * `salary` holds the rows of the "Зарплата" page, `salaryAsked` the dates it was read for, and
@@ -29,7 +30,7 @@ async function fakeGBar() {
   const gbar = { days: {}, logins: 0, password: 'right', sessions: new Set(['good']), page: undefined, asked: [], details: undefined, detailsAsked: [], unexpected: [], salary: [], salaryPage: undefined, balanceBefore: 0, salaryAsked: [], title: 'Записи до мене  - Test Studio' };
 
   const table = date => `<table><thead><tr><th>ID</th><th>Дата час</th><th>Клієнт</th><th></th><th></th></tr></thead><tbody>${
-    (gbar.days[date] ?? []).map(b => `<tr><td><a class="indicate" data-issue-id="${b.id}" href="#">${b.id}</a></td>
+    (gbar.days[date] ?? []).map((b, i) => `<tr class="${b.done ? 'visit-completed' : '0'} sub-account-${i % 2}" id="issue-${b.id}"><td><a class="indicate" data-issue-id="${b.id}" href="#">${b.id}</a></td>
       <td>${date} <br> ${b.time}</td><td>${b.client}</td><td><button>Змінити</button></td><td><button>Скасувати</button></td></tr>`).join('')
   }</tbody></table>`;
 
