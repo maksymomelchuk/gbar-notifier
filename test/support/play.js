@@ -9,7 +9,7 @@ const { kyivDate, kyivInstant, kyivTime, addDays } = require('../../dist/app/dat
 const { previewSchedule } = require('../../dist/app/preview-data');
 const { previewEarnings } = require('../../dist/app/preview-earnings');
 
-async function startPlay({ port } = {}) {
+async function startPlay({ port, paid = 5000 } = {}) {
   const today = kyivDate();
   let now = kyivInstant(today, '12:10');
   const box = await createBox({ now: now.toISOString() });
@@ -29,8 +29,12 @@ async function startPlay({ port } = {}) {
   box.gbar.days[today].at(-1).time = '17:30 - 19:00';
 
   /** The preview's made-up month, as rows of the fake GBar. */
-  box.gbar.salary = previewEarnings('earn-evening', now).rows.map(row => (row.service ? row : { ...row, product: 'Туш' }));
-  box.gbar.salary.push({ date: addDays(today, -3), payout: true, pay: 5000 });
+  const { earnings, old } = previewEarnings('earn-evening', now);
+  box.gbar.salary = [...Object.values(old.months).flat(), ...earnings.rows]
+    .map(({ other, ...row }) => (other ? { ...row, label: other, rowClass: 'worker-balance-salary-fine' } : row.service ? row : { ...row, product: 'Туш' }));
+  if (paid) box.gbar.salary.push({ date: addDays(today, -12), payout: true, pay: paid });
+  // The months before were settled.
+  box.gbar.balanceBefore = -box.gbar.salary.filter(row => !row.payout && row.date < `${today.slice(0, 7)}-01`).reduce((sum, row) => sum + row.pay, 0);
 
   const notifier = await box.startNotifier({ POLL_INTERVAL_MINUTES: '1' });
   const env = port ? { APP_PORT: String(port) } : {};
@@ -62,6 +66,8 @@ async function startPlay({ port } = {}) {
       now = kyivInstant(today, '20:00');
       return box.poll(notifier, now.toISOString(), /Earnings updated|Could not read the earnings/);
     },
+    /** One more check with nothing new; the first few read the old months. */
+    poll,
     idOf: name => id(name),
     now: () => now,
     subscribe: () => box.push.subscribe(),

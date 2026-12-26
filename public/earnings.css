@@ -39,17 +39,19 @@
 /* ---------- the page ---------- */
 
 .earn .dome { flex: 1 0 auto; min-height: 0; padding-top: 26px; animation: none; }
-.months { display: flex; justify-content: center; margin-bottom: 12px; }
-.months button { padding: 0 14px; font-size: 16px; font-weight: 500; color: var(--ink-soft); }
-.months [aria-pressed='true'] { font-weight: 700; color: var(--ink); text-decoration: underline; text-decoration-thickness: 2.5px; text-underline-offset: 7px; }
-
-.earn .hero { padding-bottom: 20px; }
+.earn .hero { padding: 6px 6px 20px; }
 .earn .hero .sub { margin-top: 6px; }
 .earn .hero .sub b { font-weight: 650; color: var(--ink); }
 .earn .total { font: 700 58px/1.1 var(--display); letter-spacing: -0.065em; white-space: nowrap; }
 .earn .total:has(.is-long) { font-size: 47px; }
 .amount i { font-style: normal; font-size: 0.58em; }
 .whole { display: inline-block; }
+
+.balance { display: grid; gap: 1px; margin-bottom: 8px; padding: 13px 18px 14px; border-radius: 26px; background: var(--card-next); color: var(--on-next); }
+.balance span { font-size: 15px; color: var(--on-next-soft); }
+.balance > :first-child:is(span) { font-weight: 600; }
+.balance .amount { font: 700 30px/1.2 var(--display); letter-spacing: -0.06em; color: inherit; white-space: nowrap; }
+.balance b { font: 650 21px/1.35 var(--display); letter-spacing: -0.045em; }
 
 .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .tile { display: grid; gap: 2px; align-content: start; padding: 13px 10px 13px 18px; border-radius: 26px; background: var(--card); }
@@ -84,23 +86,24 @@
 .deductions { margin-top: 8px; }
 .more { display: block; width: 100%; min-height: 50px; margin-top: 4px; font-weight: 650; }
 
-/* ---------- past months: «Роки» ---------- */
+/* ---------- the other months: a bar under the thumb, a wall of years ---------- */
 
-.earn .to-today[hidden] { display: none; }
-.earn[data-design] .hero { padding-top: 6px; }
 .earn .wall { padding-top: 58px; }
 
 .months-bar {
   position: absolute; left: 16px; right: 16px; bottom: calc(var(--below) + 10px); z-index: 1;
   display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; min-height: 56px; padding: 0 4px;
   border-radius: 28px; background: var(--card-next); color: var(--on-next); font-size: 15px;
+  /* A card of the same colour may pass under it. */
+  box-shadow: 0 0 0 4px var(--pink);
 }
+@media (prefers-color-scheme: dark) { .months-bar { box-shadow: 0 0 0 4px #091973; } }
 .months-bar button { min-height: 56px; }
 .months-bar svg { width: 18px; height: 18px; }
 .months-bar .before, .months-bar .after { display: flex; align-items: center; gap: 3px; padding: 0 10px; color: var(--on-next-soft); }
 .months-bar .after { justify-content: flex-end; }
 .months-bar .all { padding: 0 12px; font: 600 15px/1 var(--display); letter-spacing: -0.04em; }
-.earn[data-design='years'] .dome:not(.wall) { padding-bottom: calc(var(--below) + 86px); }
+.earn .dome:not(.wall) { padding-bottom: calc(var(--below) + 86px); }
 
 .earn[data-move='wall'] .scroll { animation: sunrise 0.5s var(--glide) backwards; }
 .year + .year { margin-top: 28px; }
@@ -121,20 +124,3 @@ button.place.best { background: var(--card-next); color: var(--on-next); }
 .place.best::before { display: none; }
 .place.best small { color: var(--on-next-soft); }
 .place[aria-current] { box-shadow: 0 0 0 2.5px var(--ink); }
-
-/* ---------- past months: «Стрічка» ---------- */
-
-.earn[data-design='strip'] .hero { display: grid; align-content: center; min-height: 153px; padding-bottom: 14px; }
-.earn[data-design='strip'] .hero .big { padding-top: 0; }
-.by-month { margin: 8px 0 18px; }
-.year-line { display: flex; justify-content: space-between; align-items: baseline; padding: 0 6px 6px; font-size: 15px; color: var(--ink-soft); }
-.year-line b { font: 650 16px/1.2 var(--display); letter-spacing: -0.05em; color: var(--ink); }
-.strip { display: flex; margin: 0 -16px; padding: 0 16px; overflow: auto hidden; scrollbar-width: none; overscroll-behavior: contain; position: relative; }
-.strip::-webkit-scrollbar { display: none; }
-.strip button { flex: 0 0 46px; display: grid; justify-items: center; font-size: 14px; line-height: 1.2; color: var(--ink-soft); }
-.strip i { position: relative; width: 100%; height: 76px; margin-bottom: 5px; border-bottom: 1px solid color-mix(in srgb, var(--ink) 30%, transparent); }
-.strip u { position: absolute; inset: auto 5px 0; height: calc(var(--v) * 100%); min-height: 4px; border-radius: 9px 9px 0 0; background: var(--column); }
-.strip .free u { inset: auto auto 5px 50%; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; }
-.strip small { min-height: 16px; font-size: 12px; }
-.strip [aria-pressed='true'] { font-weight: 700; color: var(--ink); }
-.strip [aria-pressed='true'] u { background: var(--column-chosen); }

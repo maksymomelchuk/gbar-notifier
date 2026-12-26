@@ -1,13 +1,13 @@
 // What she earned: opened from the ₴ button, whose coin grows into the page.
 import { h, icon, weekday, dayAndMonth, capital } from './kit.js';
-import { figures, monthName, money, servicesLabel, times } from './earnings-figures.js';
-
-// Two designs of the way to the past months, only in the preview so far.
-const designs = window.PREVIEW?.months ? await import('./earnings-months.js').catch(() => undefined) : undefined;
+import { figures, fullMonth, isRecent, monthName, money, servicesLabel, times } from './earnings-figures.js';
+import { monthsBar, yearsWall } from './earnings-months.js';
 
 const TOP_SOURCES = 5;
 /** As long as the coin needs to get from the button to the middle. */
 const FLIGHT_MS = 300;
+/** An older month mostly comes sooner than this; then nothing flickers. */
+const WAIT_MS = 300;
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 let refreshOpen;
@@ -15,75 +15,132 @@ let refreshOpen;
 /** Asks the server again if this screen is open. */
 export const refreshEarnings = () => refreshOpen?.();
 
-/** `load` answers what GET /api/earnings gives, or nothing. The coin starts at the button `from`. */
-export async function showEarnings(root, { load, onBack, from, design }) {
+/**
+ * `load` answers what GET /api/earnings gives, `loadMonth` the rows of an older month, both nothing if that
+ * failed. The coin starts at the button `from`.
+ */
+export async function showEarnings(root, { load, loadMonth, onBack, from }) {
+  const title = h('h1', {});
   const status = h('p', { role: 'status' });
   const body = h('div', { class: 'earn-body' });
-  const title = h('h1', {}, 'Заробіток');
-  const toNow = h('button', { class: 'to-today', hidden: true, onclick: () => { isWall = false; month = undefined; draw('month'); } }, 'Цей місяць');
-  const screen = h('div', { class: 'earn', 'data-design': design },
-    h('header', { class: 'top' },
-      h('button', { class: 'icon-button', 'aria-label': 'Назад до розкладу', onclick: () => (isWall ? closeWall() : onBack()) }, icon('back')),
-      h('div', { class: 'grow' }, title, status), toNow),
-    body);
+  const back = h('button', { class: 'icon-button', onclick: () => goBack() }, icon('back'));
+  const toNow = h('button', { class: 'to-today', onclick: () => show() }, 'Цей місяць');
+  const screen = h('div', { class: 'earn' },
+    h('header', { class: 'top' }, back, h('div', { class: 'grow' }, title, status), toNow), body);
   let data;
+  /** What is open: a month, this one if undefined, or the wall with all of them. */
   let month;
-  let shownKey;
-  /** The years of the design «Роки» are open. */
   let isWall = false;
-  const closeWall = () => { isWall = false; draw('month'); };
+  let wallTop = 0;
+  /** Rows of older months, only as long as this screen is open. */
+  const older = new Map();
+  /** What is drawn; undefined while a message stands there instead. */
+  let shownKey;
+  let turn = 0;
+  let goBack = onBack;
+
+  function head(name, text, backLabel, onArrow, hasNow = false) {
+    title.textContent = name;
+    status.textContent = text;
+    back.setAttribute('aria-label', backLabel);
+    goBack = onArrow;
+    toNow.hidden = !hasNow;
+  }
+  const headOfOlder = wanted => head('Заробіток', capital(fullMonth(wanted)), 'Назад до всіх місяців', () => openWall('back'), true);
+  head('Заробіток', '', 'Назад до розкладу', onBack);
 
   function draw(move) {
     // `now` is sent only by the preview.
-    const view = { ...figures(data, data.now ? new Date(data.now) : new Date(), month), show: other => { month = other; isWall = false; draw('month'); }, design };
+    const view = figures({ ...data, rows: [...data.rows, ...(older.get(month) ?? [])] }, data.now ? new Date(data.now) : new Date(), month);
     const key = JSON.stringify([view, isWall]);
     if (key === shownKey) return;
     shownKey = key;
-    const scrolled = move && design !== 'strip' ? 0 : body.querySelector('.scroll')?.scrollTop;
-    const strip = body.querySelector('.strip')?.scrollLeft;
-    title.textContent = isWall ? 'Усі місяці' : 'Заробіток';
-    status.textContent = isWall ? `З ${dayAndMonth(view.since)} ${view.since.slice(0, 4)}` : design && !view.isThisMonth ? `${capital(monthName(view.month))} ${view.month.slice(0, 4)}` : view.status;
-    toNow.hidden = !design || view.isThisMonth || isWall;
+    view.show = show;
+
+    if (isWall) {
+      head('Усі місяці', view.isAllRead ? `З ${dayAndMonth(view.since)} ${view.since.slice(0, 4)}` : 'Решта зʼявиться згодом', 'Назад до цього місяця', () => show());
+    } else if (view.isThisMonth) head('Заробіток', view.status, 'Назад до розкладу', onBack);
+    else headOfOlder(view.month);
+
+    const top = !move ? body.querySelector('.scroll')?.scrollTop : isWall ? wallTop : 0;
     screen.dataset.move = move ?? '';
-    body.replaceChildren(...[
-      !isWall && lateNotice(view),
-      h('div', { class: 'scroll' }, isWall ? designs.yearsWall(view) : page(view)),
-      design === 'years' && !isWall && designs.monthsBar(view, () => { isWall = true; draw('wall'); }),
-    ].filter(Boolean));
-    designs?.placeStrip(body, strip);
-    if (scrolled) body.querySelector('.scroll').scrollTop = scrolled;
+    const scroll = h('div', { class: 'scroll' }, isWall ? yearsWall(view) : page(view));
+    body.replaceChildren(...[!isWall && lateNotice(view), scroll, !isWall && monthsBar(view, () => openWall('wall'))].filter(Boolean));
+    if (top) scroll.scrollTop = top;
+  }
+
+  function openWall(move) {
+    turn++;
+    isWall = true;
+    draw(move);
+  }
+
+  const isAtHand = wanted => !wanted || older.has(wanted) || isRecent(data, wanted) || data.months?.find(m => m.month === wanted)?.isEmpty;
+
+  /** Opens a month, this one without a name. */
+  async function show(wanted) {
+    const mine = ++turn;
+    if (isWall) wallTop = wanted ? body.querySelector('.scroll')?.scrollTop ?? wallTop : 0;
+    if (!isAtHand(wanted)) {
+      const wait = setTimeout(() => {
+        headOfOlder(wanted);
+        message(h('div', { class: 'opening' }, coin()));
+      }, WAIT_MS);
+      const answer = await loadMonth(wanted);
+      clearTimeout(wait);
+      if (mine !== turn || !screen.isConnected) return;
+      if (!answer) {
+        headOfOlder(wanted);
+        return message(noAnswer(() => show(wanted)));
+      }
+      older.set(wanted, answer.rows);
+    }
+    month = wanted;
+    isWall = false;
+    draw('month');
+  }
+
+  function message(element) {
+    shownKey = undefined;
+    body.replaceChildren(element);
   }
 
   async function open(start) {
     const button = start?.getBoundingClientRect();
-    const coin = h('div', { class: 'coin', role: 'img', 'aria-label': 'Завантажуємо' }, h('i', { class: 'hryvnia' }, '₴'));
-    body.replaceChildren(h('div', { class: 'opening' }, coin));
+    const disc = coin();
+    message(h('div', { class: 'opening' }, disc));
     if (!screen.isConnected) root.replaceChildren(screen);
     if (button) {
-      const place = coin.getBoundingClientRect();
-      coin.style.setProperty('--from-x', `${button.x + button.width / 2 - place.x - place.width / 2}px`);
-      coin.style.setProperty('--from-y', `${button.y + button.height / 2 - place.y - place.height / 2}px`);
-      coin.style.setProperty('--from-size', 26 / place.width);
-      coin.classList.add('flies');
+      const place = disc.getBoundingClientRect();
+      disc.style.setProperty('--from-x', `${button.x + button.width / 2 - place.x - place.width / 2}px`);
+      disc.style.setProperty('--from-y', `${button.y + button.height / 2 - place.y - place.height / 2}px`);
+      disc.style.setProperty('--from-size', 26 / place.width);
+      disc.classList.add('flies');
     }
     const flight = button && !calm.matches && new Promise(resolve => setTimeout(resolve, FLIGHT_MS));
     data = await load();
     await flight;
     if (!screen.isConnected) return;
-    if (!designs || (data && !data.history)) design = undefined;
     if (data) draw('open');
-    else body.replaceChildren(noAnswer(() => open()));
+    else message(noAnswer(() => open()));
   }
 
   refreshOpen = async () => {
     if (!screen.isConnected || !data) return;
     const answer = await load();
     // Answers may come in another order than they were asked for.
-    if (answer?.readAt >= data.readAt) data = answer;
-    if (screen.isConnected) draw();
+    if (answer?.readAt >= data.readAt) {
+      // The turn of a month makes the earlier of the two an older one, maybe while it is open.
+      if (month && isRecent(data, month)) older.set(month, data.rows.filter(row => row.date.startsWith(month)));
+      data = answer;
+    }
+    // Not over a message, and not over a month that is being asked for.
+    if (screen.isConnected && shownKey) draw();
   };
   await open(from);
 }
+
+const coin = () => h('div', { class: 'coin', role: 'img', 'aria-label': 'Завантажуємо' }, h('i', { class: 'hryvnia' }, '₴'));
 
 const noAnswer = retry => h('section', { class: 'earn-message' },
   h('h2', {}, 'Не вдалося завантажити'), h('p', {}, 'Перевірте інтернет і спробуйте знову.'),
@@ -97,9 +154,8 @@ function lateNotice({ daysLate, lastDay, nextTry }) {
 
 function page(view) {
   return h('div', { class: 'dome' },
-    !view.design && months(view),
     hero(view),
-    view.design === 'strip' && designs.monthsStrip(view),
+    view.balance && balance(view.balance),
     view.isThisMonth && recent(view),
     lastMonthButton(view),
     view.best && chart(view),
@@ -110,12 +166,6 @@ function page(view) {
 function amount(n) {
   const number = money(n).slice(0, -2);
   return h('span', { class: `amount${number.length > 6 ? ' is-long' : ''}` }, number, h('i', {}, '\u00a0₴'));
-}
-
-function months(view) {
-  const pair = [view.month, view.otherMonth].sort();
-  return h('div', { class: 'months', role: 'group', 'aria-label': 'Місяць' }, pair.map(month =>
-    h('button', { 'aria-pressed': String(month === view.month), onclick: () => view.show(month) }, capital(monthName(month)))));
 }
 
 function hero(view) {
@@ -133,6 +183,15 @@ function hero(view) {
       : view.total.count > 0 && servicesLabel(view.total.count)));
 }
 
+/** The second question after the total: how much of it is still to come. */
+function balance({ kind, pay, paid }) {
+  const label = { left: 'Залишилось виплатити', ahead: 'Виплачено наперед' }[kind];
+  return h('div', { class: 'balance' },
+    label && h('span', {}, label),
+    kind === 'settled' ? h('b', {}, 'Усе виплачено') : amount(pay),
+    paid && h('span', {}, `${kind === 'settled' ? '' : 'Уже виплачено '}${money(paid.pay)}, ${paid.when}`));
+}
+
 function recent(view) {
   const tile = ({ label, pay, count, isEmpty }) => h('div', { class: 'tile' },
     h('span', {}, label),
@@ -145,9 +204,9 @@ function recent(view) {
 
 /** While the month is empty, the finished one is the number worth a tap. */
 function lastMonthButton(view) {
-  if (!view.isThisMonth || !view.total.isEmpty || view.otherTotal.isEmpty) return;
-  return h('button', { class: 'then', onclick: () => view.show(view.otherMonth) },
-    h('span', {}, h('small', {}, `Увесь ${monthName(view.otherMonth)}`), h('b', {}, money(view.otherTotal.pay))), icon('next'));
+  if (!view.isThisMonth || !view.total.isEmpty || view.previousTotal.isEmpty) return;
+  return h('button', { class: 'then', onclick: () => view.show(view.before) },
+    h('span', {}, h('small', {}, `Увесь ${monthName(view.before)}`), h('b', {}, money(view.previousTotal.pay))), icon('next'));
 }
 
 const dayTitle = ({ date }) => `${weekday(date)}, ${dayAndMonth(date)}`;

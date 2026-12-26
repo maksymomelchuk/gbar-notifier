@@ -23,10 +23,10 @@ async function body(req) {
  * `page(date)` and `details(id)` may return 500, 'drip' for an answer that never ends, 'login', or changed parts:
  * { text, title, end } of a page, or the whole JSON of the details.
  * `salary` holds the rows of the "Зарплата" page, `salaryAsked` the dates it was read for, and
- * `salaryPage()` may return the same special answers, or { total } to replace GBar's own sum.
+ * `salaryPage()` may return the same special answers, or { total, paid, balance } to replace GBar's own sums.
  */
 async function fakeGBar() {
-  const gbar = { days: {}, logins: 0, password: 'right', sessions: new Set(['good']), page: undefined, asked: [], details: undefined, detailsAsked: [], unexpected: [], salary: [], salaryPage: undefined, salaryAsked: [], title: 'Записи до мене  - Test Studio' };
+  const gbar = { days: {}, logins: 0, password: 'right', sessions: new Set(['good']), page: undefined, asked: [], details: undefined, detailsAsked: [], unexpected: [], salary: [], salaryPage: undefined, balanceBefore: 0, salaryAsked: [], title: 'Записи до мене  - Test Studio' };
 
   const table = date => `<table><thead><tr><th>ID</th><th>Дата час</th><th>Клієнт</th><th></th><th></th></tr></thead><tbody>${
     (gbar.days[date] ?? []).map(b => `<tr><td><a class="indicate" data-issue-id="${b.id}" href="#">${b.id}</a></td>
@@ -45,9 +45,11 @@ async function fakeGBar() {
 
   // { date, service, category, pay, quantity } is a service; `product`, `payout` and
   // `label` with `rowClass` make the other kinds of rows. `when` replaces the date.
-  const salary = (from, to, total) => {
+  const salary = (from, to, { total, paid, balance } = {}) => {
     const shown = gbar.salary.filter(row => row.date >= from && row.date <= to);
     const sum = kind => shown.filter(kind).reduce((all, row) => all + row.pay, 0);
+    // Everything up to the end, whatever the beginning is.
+    const left = gbar.salary.filter(row => row.date <= to).reduce((all, row) => all + (row.payout ? -row.pay : row.pay), 0);
     const rows = shown.map(({ date, service, category = 'Макіяж', pay, quantity = 1, product, payout, label, rowClass, when }, i) => {
       const [year, month, day] = date.split('-');
       const named = `${Number(day)} ${SALARY_MONTHS[month - 1]} ${year} 13:30`;
@@ -62,7 +64,8 @@ async function fakeGBar() {
       <table class="table table-stripped"><thead><tr>${['ID', 'Дата', 'Заробітна плата', 'Кільк.', 'Назва', 'Клієнт', 'G.Bar', 'Сума'].map(t => `<th>${t}</th>`).join('')}</tr></thead>
       <tbody>${rows.join('')}</tbody></table>
       <div>Нараховано <b class="salary-amount-assessment">${total ?? sum(row => !row.payout)}</b></div>
-      <div>Виплачено <b class="salary-amount-paid">${sum(row => row.payout)}</b></div><div>Залишок <b class="salary-amount-saldo">12.5</b></div>` };
+      <div>Виплачено <b class="salary-amount-paid">${paid ?? sum(row => row.payout)}</b></div>
+      <div class="salary-amount-saldo">Залишок <span class="salary-common-value">${balance ?? gbar.balanceBefore + left}</span> грн</div>` };
   };
 
   const server = http.createServer(async (req, res) => {
@@ -98,14 +101,14 @@ async function fakeGBar() {
     if (refused || !gbar.sessions.has(session)) return res.writeHead(302, { Location: '/login' }).end();
     const date = url.searchParams.get('date');
     if (date && !isSalary) gbar.asked.push(date);
-    const custom = isSalary ? gbar.salaryPage?.() : detailsId ? gbar.details?.(detailsId) : gbar.page?.(date);
+    const custom = isSalary ? gbar.salaryPage?.(from, to) : detailsId ? gbar.details?.(detailsId) : gbar.page?.(date);
     if (custom === 500) return res.writeHead(500).end();
     if (custom === 'login') return res.writeHead(302, { Location: '/login' }).end();
     if (custom === 'drip') {
       const timer = setInterval(() => res.write(' '), 100);
       return res.on('close', () => clearInterval(timer));
     }
-    const part = isSalary && (!custom || custom.total !== undefined) ? salary(from, to, custom?.total) : custom ?? (detailsId && details(detailsId));
+    const part = isSalary && (!custom || ['total', 'paid', 'balance'].some(name => custom[name] !== undefined)) ? salary(from, to, custom) : custom ?? (detailsId && details(detailsId));
     if (isPart) return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(part));
     const { text = table(date), title = gbar.title, end } = custom ?? {};
     html(text, title, end);

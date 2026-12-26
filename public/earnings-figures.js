@@ -11,18 +11,23 @@ const READ_AT = '20:00';
 const LATE_AFTER = '21:15';
 /** Everything she sold, as one entry among the services. */
 const PRODUCTS = 'Продаж товарів';
+/** Hryvnias. So little is left over when a month is settled. */
+const SETTLED = 10;
 /** With fewer days than this a comparison of two months says nothing. */
 const COMPARE_FROM_DAY = 7;
 
 const addDays = (date, n) => new Date(utc(date).getTime() + n * 86_400_000).toISOString().slice(0, 10);
 const monthOf = date => date.slice(0, 7);
+const yearOf = date => date.slice(0, 4);
 const dayOf = date => Number(date.slice(8));
 const daysIn = month => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate();
 const monthBefore = month => monthOf(addDays(`${month}-01`, -1));
+const monthAfter = month => monthOf(addDays(`${month}-01`, 31));
 const genitive = month => dayAndMonth(`${month}-01`).split(' ')[1];
 const mondayOf = date => addDays(date, -((utc(date).getUTCDay() + 6) % 7));
 
 export const monthName = month => MONTHS[Number(month.slice(5)) - 1];
+export const fullMonth = month => `${monthName(month)} ${yearOf(month)}`;
 /** 18420 → "18 420 ₴", -950 → "−950 ₴", with spaces that don't break the line. */
 export const money = n => `${Math.round(n) < 0 ? '−' : ''}${String(Math.abs(Math.round(n))).replace(/\B(?=(\d{3})+$)/g, '\u00a0')}\u00a0₴`;
 export const servicesLabel = n => plural(n, 'послуга', 'послуги', 'послуг');
@@ -38,20 +43,29 @@ function sum(rows) {
   return { pay, count, isEmpty: !rows.length };
 }
 
-/** `earnings` is what the server sends; `month` is "2026-12". Anything but this month and the previous one means this month. */
+/** Whether the rows of this month come with the first answer; those of an older one are asked for when it is opened. */
+export const isRecent = (earnings, month) => month >= monthBefore(monthOf(kyiv(new Date(earnings.readAt)).date));
+
+/** `earnings` is what the server sends, with the rows of `month` ("2026-12") among the others. A month nobody knows means this one. */
 export function figures(earnings, now, month) {
   const { date: today, time } = kyiv(now);
   const thisMonth = monthOf(today);
-  // The preview's designs with all months; the real answer has only two.
-  const since = earnings.history && earnings.rows.reduce((first, row) => (row.date < first ? row.date : first), today);
-  if (!month || month < (since ? monthOf(since) : monthBefore(thisMonth))) month = thisMonth;
-  const isThisMonth = month === thisMonth;
-
+  const { since } = earnings;
   const read = kyiv(new Date(earnings.readAt));
   // A reading before the evening knows only the day before as a whole.
   const lastDay = read.time >= READ_AT ? read.date : addDays(read.date, -1);
   const rows = earnings.rows.filter(row => row.date <= lastDay);
   const between = (from, to) => sum(rows.filter(row => row.date >= from && row.date <= to));
+  const rowsOf = wanted => rows.filter(row => monthOf(row.date) === wanted);
+
+  const lastRead = monthOf(read.date);
+  const months = new Map((earnings.months ?? []).map(m => [m.month, m]));
+  for (const recent of [monthBefore(lastRead), lastRead]) months.set(recent, { month: recent, ...sum(rowsOf(recent)) });
+  if (!months.has(thisMonth)) months.set(thisMonth, { month: thisMonth, ...sum([]) });
+  if (!months.has(month)) month = thisMonth;
+  const isThisMonth = month === thisMonth;
+  const years = yearsOf(months, thisMonth, lastDay);
+  const ifShown = wanted => (years.some(({ places }) => places.some(m => m.month === wanted && m.isShown)) ? wanted : undefined);
 
   const days = Array.from({ length: daysIn(month) }, (_, i) => {
     const date = addDays(`${month}-01`, i);
@@ -60,9 +74,7 @@ export function figures(earnings, now, month) {
   });
   const known = days.filter(d => d.date <= lastDay && !(d.date < since));
   const best = known.reduce((top, d) => (d.pay > 0 && d.pay >= (top?.pay ?? 0) ? d : top), undefined);
-  const rowsOf = wanted => rows.filter(row => monthOf(row.date) === wanted);
   const inMonth = rowsOf(month);
-  const otherMonth = isThisMonth ? monthBefore(month) : thisMonth;
 
   const byName = new Map();
   for (const { service, other, pay, quantity } of inMonth) {
@@ -76,12 +88,14 @@ export function figures(earnings, now, month) {
   const weeksAgo = daysBetween(monday, mondayOf(today)) / 7;
 
   return {
-    today, since, month, isThisMonth, lastDay, days, best,
+    today, since, month, isThisMonth, before: ifShown(monthBefore(month)), after: ifShown(monthAfter(month)), lastDay, days, best,
     sources: sources.filter(s => s.pay >= 0),
     deductions: sources.filter(s => s.pay < 0),
     total: sum(inMonth),
-    span: spanLabel(month, known, isThisMonth) + (!since || month.slice(0, 4) === thisMonth.slice(0, 4) ? '' : ` ${month.slice(0, 4)}`),
-    months: since && monthsBetween(monthOf(since), thisMonth).map(m => ({ month: m, isThis: m === thisMonth, ...sum(rowsOf(m)) })),
+    span: spanLabel(month, known, isThisMonth) + (yearOf(month) === yearOf(thisMonth) ? '' : ` ${yearOf(month)}`),
+    years,
+    // Until GBar was read back to her first day, and while a month in between is missing.
+    isAllRead: Boolean(since) && years.every(y => y.isWhole),
     status: `Станом на ${dayWord(lastDay, today)}${lastDay === read.date ? `, ${read.time}` : ''}`,
     // What to say about today, while its amounts are still to come.
     todayComes: lastDay === today ? undefined : time < READ_AT ? `після ${READ_AT}` : 'скоро',
@@ -89,9 +103,9 @@ export function figures(earnings, now, month) {
     daysLate: Math.max(0, daysBetween(lastDay, time >= LATE_AFTER ? today : addDays(today, -1))),
     recent: { label: capital(dayWord(lastDay, today)), ...between(lastDay, lastDay) },
     week: { label: ['Цього тижня', 'Минулого тижня'][weeksAgo] ?? `Тиждень до ${dayAndMonth(lastDay)}`, ...between(monday, lastDay) },
+    balance: isThisMonth ? balanceOf(earnings, month) : undefined,
     ahead: isThisMonth ? ahead(between, month, lastDay) : undefined,
-    otherMonth,
-    otherTotal: sum(rowsOf(otherMonth)),
+    previousTotal: sum(rowsOf(monthBefore(month))),
   };
 }
 
@@ -102,10 +116,41 @@ function spanLabel(month, known, isThisMonth) {
   return `${first}–${known.at(-1).day} ${genitive(month)}`;
 }
 
-function monthsBetween(first, last) {
-  const months = [];
-  for (let month = last; month >= first; month = monthBefore(month)) months.unshift(month);
-  return months;
+/**
+ * Newest first, with twelve places in each. A place is shown if the month was read, but the empty ones
+ * before her first pay are not. A total and a best month only make sense if no month of the year is missing.
+ */
+function yearsOf(months, thisMonth, lastDay) {
+  const first = [...months.values()].filter(m => !m.isEmpty).map(m => m.month).sort()[0] ?? thisMonth;
+  const years = [];
+  for (let year = Number(yearOf(thisMonth)); year >= Number(yearOf(first)); year--) {
+    const places = Array.from({ length: 12 }, (_, i) => {
+      const month = `${year}-${String(i + 1).padStart(2, '0')}`;
+      const isThis = month === thisMonth;
+      return { month, isThis, ...months.get(month), isShown: months.has(month) && (month >= first || isThis) };
+    });
+    // After a long pause the last month that was read lacks its end.
+    const isWhole = places.every(m => m.month >= thisMonth || (months.has(m.month) && `${m.month}-${daysIn(m.month)}` <= lastDay));
+    const worked = places.filter(m => m.isShown && !m.isEmpty);
+    years.push({
+      year: String(year), places, isWhole,
+      pay: isWhole && worked.length ? worked.reduce((all, m) => all + m.pay, 0) : undefined,
+      best: isWhole && worked.length > 1 ? worked.reduce((top, m) => (m.pay > (top?.pay ?? 0) ? m : top), undefined) : undefined,
+    });
+  }
+  return years;
+}
+
+/** What is still to be paid, as GBar says. Nothing at all if GBar's figure could not be read. */
+function balanceOf({ balance, payouts = [] }, month) {
+  if (!Number.isFinite(balance)) return;
+  const paid = payouts.filter(p => monthOf(p.date) === month);
+  const days = [...new Set(paid.map(p => dayOf(p.date)))].sort((a, b) => a - b);
+  return {
+    kind: Math.abs(balance) <= SETTLED ? 'settled' : balance > 0 ? 'left' : 'ahead',
+    pay: Math.abs(balance),
+    paid: days.length > 0 ? { pay: sum(paid).pay, when: `${days.join(', ').replace(/, (\d+)$/, ' і $1')} ${genitive(month)}`.replaceAll(' ', '\u00a0') } : undefined,
+  };
 }
 
 /** Only good news: a slower month is not mentioned here, its numbers are one tap away anyway. */

@@ -25,9 +25,14 @@ const STATES = {
     'earn-best': 'Дуже вдалий місяць',
     'earn-slower': 'Місяць повільніший за попередній',
     'earn-kinds': 'Утримання і зарплата за місяць',
+    'earn-unpaid': 'Цього місяця ще не виплачували',
+    'earn-settled': 'Усе виплачено',
+    'earn-ahead': 'Виплачено наперед',
     'earn-late': 'Не оновилось, суми дводенної давнини',
     'no-earnings': 'Ще жодної суми: кнопки ₴ немає',
     'earn-long': 'Понад чотири роки, шестизначні суми',
+    'earn-filling': 'Старі місяці ще читаються',
+    'earn-no-month': 'Старий місяць не завантажився',
     'earn-offline': 'Немає звʼязку',
   },
   'Перший запуск': {
@@ -44,19 +49,11 @@ const STATES = {
   },
 };
 
-/** The designs of the way to the past months. */
-const MONTHS = {
-  years: ['Роки', 'Кнопки внизу, усі місяці на окремому екрані'],
-  strip: ['Стрічка', 'Місяці стовпчиками просто під сумою'],
-  '': ['Як зараз', 'Лише цей і попередній місяць'],
-};
-
 const params = new URLSearchParams(location.search);
 window.PREVIEW = {
   state: params.get('state') ?? '',
   // "13:05" shows the day at that time instead of the real one.
   at: params.get('at') ?? '',
-  months: params.get('months') in MONTHS ? params.get('months') : 'years',
 };
 
 if (window.PREVIEW.state === 'arriving') {
@@ -79,11 +76,6 @@ if (!params.has('clean')) {
     select.append(h('optgroup', { label: group },
       ...Object.entries(states).map(([value, label]) => new Option(label, value, false, value === state))));
   }
-  const { months } = window.PREVIEW;
-  document.body.append(h('aside', { id: 'preview-bar' },
-    h('div', { class: 'looks' }, Object.entries(MONTHS).map(([key, [name]]) =>
-      h('button', { 'aria-pressed': String(key === months), onclick: () => { params.set('months', key); go(state.startsWith('earn') ? state : 'earn', '/'); } }, name))),
-    h('p', {}, MONTHS[months][1]),
-    select,
+  document.body.append(h('aside', { id: 'preview-bar' }, select,
     h('button', { onclick: () => go(state, isWidget ? '/' : '/preview/widget.html') }, isWidget ? 'Розклад' : 'Віджет')));
 }

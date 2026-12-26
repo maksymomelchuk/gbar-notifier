@@ -36,9 +36,9 @@ function show(...children) {
 // ---------- data ----------
 
 /** Throws without an answer. */
-async function ask(path) {
-  const query = PREVIEW ? `?${new URLSearchParams({ state: PREVIEW.state, at: PREVIEW.at, months: PREVIEW.months ?? '' })}` : '';
-  const res = await fetch(path + query, { signal: AbortSignal.timeout(8000) });
+async function ask(path, params = {}) {
+  const query = String(new URLSearchParams({ ...params, ...(PREVIEW && { state: PREVIEW.state, at: PREVIEW.at }) }));
+  const res = await fetch(path + (query && `?${query}`), { signal: AbortSignal.timeout(8000) });
   if (res.status === 401) {
     localStorage.removeItem(SAVED_KEY);
     return { signedOut: true };
@@ -123,15 +123,20 @@ function noDataScreen() {
 
 function earningsScreen(event) {
   turn++;
-  showEarnings(root, { load: loadEarnings, onBack: scheduleScreen, from: event?.currentTarget, design: PREVIEW?.months });
+  showEarnings(root, {
+    load: () => loadEarnings('/api/earnings'),
+    loadMonth: month => loadEarnings('/api/earnings/month', { month }),
+    onBack: scheduleScreen,
+    from: event?.currentTarget,
+  });
 }
 
 /** Never saved on the phone. Undefined without an answer, and after a sign-out, which opens the sign-in screen. */
-async function loadEarnings() {
+async function loadEarnings(path, params) {
   const mine = turn;
   try {
-    if (PREVIEW?.state === 'earn-offline') throw new Error('offline');
-    const { data, signedOut } = await ask('/api/earnings');
+    if (PREVIEW?.state === (params ? 'earn-no-month' : 'earn-offline')) throw new Error('offline');
+    const { data, signedOut } = await ask(path, params);
     if (signedOut && turn === mine) signInScreen();
     return data;
   } catch {

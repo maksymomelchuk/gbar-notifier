@@ -5,6 +5,7 @@ import path from 'path';
 import type { PushSubscription } from 'web-push';
 import { EARNINGS_FILE, readJson } from '../files';
 import { kyivDate } from './dates';
+import { earningsAnswer, loadOldEarnings } from './earnings';
 import { Pusher } from './push';
 import { widgetData } from './schedule';
 import { Handler, listFiles, PUBLIC_DIR, send, sendJson } from './server';
@@ -91,7 +92,7 @@ export function createRoutes(
   const limit = new GuessLimit();
   const worker = serviceWorker();
 
-  type SessionHandler = (session: Session, req: http.IncomingMessage, res: http.ServerResponse) => void | Promise<void>;
+  type SessionHandler = (session: Session, req: http.IncomingMessage, res: http.ServerResponse, url: URL) => void | Promise<void>;
 
   const guard = (handler: Handler): Handler => async (req, res, url) => {
     const { origin, host } = req.headers;
@@ -106,12 +107,12 @@ export function createRoutes(
     }
   };
 
-  const signedIn = (handler: SessionHandler): Handler => guard((req, res) => {
+  const signedIn = (handler: SessionHandler): Handler => guard((req, res, url) => {
     const token = req.headers.cookie?.split('; ').find(c => c.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1);
     const session = token && state.findSession(token);
     if (!session) return sendJson(res, 401, { error: 'signed_out' });
     if (state.renew(session)) res.setHeader('Set-Cookie', sessionCookie(token, SESSION_MS));
-    return handler(session, req, res);
+    return handler(session, req, res, url);
   });
 
   return {
@@ -150,8 +151,15 @@ export function createRoutes(
 
     'GET /api/earnings': signedIn((_session, _req, res) => {
       const earnings = readJson<Earnings>(EARNINGS_FILE);
-      if (earnings) sendJson(res, 200, earnings);
+      if (earnings) sendJson(res, 200, earningsAnswer(earnings, loadOldEarnings()));
       else sendJson(res, 503, { error: 'no_earnings_yet' });
+    }),
+
+    'GET /api/earnings/month': signedIn((_session, _req, res, url) => {
+      const { months } = loadOldEarnings();
+      const month = url.searchParams.get('month') ?? '';
+      if (Object.hasOwn(months, month)) sendJson(res, 200, { rows: months[month] });
+      else sendJson(res, 404, { error: 'no_such_month' });
     }),
 
     'GET /api/push': signedIn((_session, _req, res) => sendJson(res, 200, { publicKey: state.data.vapid.publicKey })),
