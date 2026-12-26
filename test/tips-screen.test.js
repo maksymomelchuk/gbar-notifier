@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { describe, it } = require('node:test');
 const fs = require('fs');
 const puppeteer = require('puppeteer').default;
-const { CHROME, createBox, createPhone, until, sleep } = require('./support/box');
+const { CHROME, createBox, signedInPhone, until, sleep } = require('./support/box');
 const { openPhone } = require('./support/phone');
 
 // Friday; its week began on Monday the 21st.
@@ -27,8 +27,7 @@ function check(name, run, { now = NOW, earnings = EARNINGS, tips = [] } = {}) {
       if (earnings) fs.writeFileSync(box.data('earnings.json'), JSON.stringify(earnings));
       fs.writeFileSync(box.data('earnings-months.json'), JSON.stringify(OLD));
       box.app = await box.startApp();
-      box.other = createPhone(box.app);
-      await box.other.signIn(box.addPhone('Другий'));
+      box.other = await signedInPhone(box, box.app, 'Другий');
       for (const [i, [date, pay]] of tips.entries()) {
         assert.equal((await box.other.post('/api/tips', { id: `tip-000${i}`, date, pay })).status, 200);
       }
@@ -440,6 +439,7 @@ describe('tips on the screen', { concurrency: 3 }, () => {
     await phone.press('+ Чайові');
     await phone.press('100 ₴');
     await phone.page.waitForSelector('#password');
+    assert.equal(await phone.page.evaluate(() => localStorage.getItem('schedule')), null);
     assert.equal(await phone.isOpen(), false);
   });
 });

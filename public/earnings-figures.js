@@ -121,6 +121,16 @@ export function figures(earnings, now, month) {
   };
 }
 
+/** The same view for the time when there is nothing of GBar to show: enough for her tips. */
+export function withoutFigures(now) {
+  const { date: today } = kyiv(now);
+  return {
+    today, month: monthOf(today), isThisMonth: true, days: [], years: [], status: '', total: sum([]),
+    // On the 1st it belongs to the month before, which can't be opened without the sums.
+    alsoTipsOf: addDays(today, -1),
+  };
+}
+
 function spanLabel(month, known, isThisMonth) {
   if (!isThisMonth && known.length === daysIn(month)) return monthName(month);
   const first = known[0]?.day ?? 1;
@@ -182,6 +192,7 @@ function ahead(between, month, lastDay, isLaterShown) {
   };
 }
 
-function dayWord(date, today) {
+/** "сьогодні", "вчора" or "5 грудня" */
+export function dayWord(date, today) {
   return ['сьогодні', 'вчора'][daysBetween(date, today)] ?? dayAndMonth(date);
 }

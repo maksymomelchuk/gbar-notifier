@@ -48,13 +48,12 @@ function madeUpTips(url: URL): Tips {
   const { now } = madeUp(url);
   const then = NO_EARNINGS.includes(state) ? now : new Date(previewEarnings(state, now).earnings.now);
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'gbar-preview-tips-'));
+  const list = previewTips(state, kyivDate(then)).map((tip, i) => ({ id: `made-up-${i}`, ...tip, addedAt: then.toISOString() }));
+  fs.writeFileSync(path.join(folder, 'tips.json'), state === 'tips-unreadable' ? 'broken' : JSON.stringify({ tips: list }));
   const tips = new Tips(console.log, folder, () => then);
-  previewTips(state, kyivDate(then)).forEach((tip, i) => tips.add({ id: `made-up-${i}`, ...tip }));
-  if (state === 'tips-unreadable') fs.writeFileSync(path.join(folder, 'tips.json'), 'broken');
   tipsOf.set(state, tips);
   return tips;
 }
-const tipsRoute = (route: string): Handler => (req, res, url) => tipsRoutes(madeUpTips(url), handler => handler)[route](req, res, url);
 
 const routes: Record<string, Handler> = {
   'GET /': page,
@@ -66,7 +65,7 @@ const routes: Record<string, Handler> = {
   'GET /api/earnings': (_req, res, url) => {
     const { now } = madeUp(url);
     const state = url.searchParams.get('state') ?? '';
-    if (NO_EARNINGS.includes(state)) return sendJson(res, 503, { error: 'no_earnings_yet' });
+    if (NO_EARNINGS.includes(state)) return sendJson(res, 503, { error: state === 'no-earnings' ? 'no_earnings_yet' : 'server_error' });
     const { earnings, old } = previewEarnings(state, now);
     sendJson(res, 200, { ...earningsAnswer(earnings, old), now: earnings.now });
   },
@@ -74,7 +73,7 @@ const routes: Record<string, Handler> = {
     const { old } = previewEarnings(url.searchParams.get('state') ?? '', madeUp(url).now);
     sendJson(res, 200, { rows: old.months[url.searchParams.get('month') ?? ''] });
   },
-  ...Object.fromEntries(['GET /api/tips', 'POST /api/tips', 'POST /api/tips/fix', 'POST /api/tips/delete', 'POST /api/tips/restore'].map(route => [route, tipsRoute(route)])),
+  ...tipsRoutes(madeUpTips, handler => handler),
   'GET /preview/widget-data': (_req, res, url) => {
     const { schedule, now, date } = madeUp(url);
     sendJson(res, 200, { ...widgetData(schedule, date), now });

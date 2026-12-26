@@ -10,8 +10,11 @@
 //   'signed-out'
 
 const REASONS = { 400: 'refused', 401: 'signed-out', 403: 'refused', 409: 'changed', 410: 'gone' };
+/** Another phone was faster; trying again would make no sense. */
+const FINAL = ['changed', 'gone'];
 const TIMEOUT_MS = 8000;
 
+/** Answers { status, json }; throws without an answer. */
 export async function askServer(method, path, body) {
   const res = await fetch(path, {
     method,
@@ -23,7 +26,7 @@ export async function askServer(method, path, body) {
 }
 
 /** Not randomUUID: the preview on a phone has no https, and there it is missing. */
-export const newTipId = () => [...crypto.getRandomValues(new Uint8Array(16))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+const newTipId = () => [...crypto.getRandomValues(new Uint8Array(16))].map(byte => byte.toString(16).padStart(2, '0')).join('');
 
 const same = (a, b) => a.date === b.date && a.pay === b.pay;
 
@@ -33,6 +36,8 @@ export function createTips(ask = askServer) {
   const readMonths = new Set();
   /** What this phone has sent under an id, to know its own entry again after a lost answer. */
   const sent = new Map();
+  /** An entry that may have been saved although no answer came: { id, dates }, until a reading shows what the server has. */
+  let unsure;
   /** Grows when a change begins and when it ends: a reading that overlaps with one may lack it. */
   let changes = 0;
   /** Takes the last change back. */
@@ -74,6 +79,8 @@ export function createTips(ask = askServer) {
     /** All that is known, in the order of adding within what was read together: [{ id, date, pay }]. */
     list: () => [...known.values()],
     hasRead: month => readMonths.has(month),
+    /** For the next entry. One that may have been saved keeps its id, so that a new try can't add a second one. */
+    newId: () => unsure?.id ?? newTipId(),
 
     /** This month and the previous one, or an older `month` ("2026-10"). For the first opening and for every refresh. */
     async read(month) {
@@ -85,12 +92,14 @@ export function createTips(ask = askServer) {
         for (const { id, date } of known.values()) if (date >= json.from && date <= json.to) known.delete(id);
         for (const tip of json.tips) known.set(tip.id, tip);
         for (const end of [json.from, json.to]) readMonths.add(end.slice(0, 7));
+        const unread = unsure?.dates.filter(date => date < json.from || date > json.to);
+        unsure = unread?.length && !known.has(unsure.id) ? { ...unsure, dates: unread } : undefined;
         return { ok };
       }
     },
 
     /**
-     * `tip` is { id, date, pay } with an id from newTipId(). After a failure call it again with the same id, also if she
+     * `tip` is { id, date, pay } with an id from newId(). After a failure call it again with the same id, also if she
      * has corrected the sum or the day meanwhile: then the entry that may have been saved is corrected, and there is still one.
      */
     async add(tip) {
@@ -102,6 +111,7 @@ export function createTips(ask = askServer) {
         result = await sendFix(there, tip.pay, tip.date);
       }
       if (result.ok) sent.delete(tip.id);
+      unsure = result.ok || FINAL.includes(result.reason) ? undefined : { id: tip.id, dates: [...earlier, tip].map(({ date }) => date) };
       return done(result, () => sendDelete(result.tip));
     },
 

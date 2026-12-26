@@ -1,6 +1,6 @@
 // What she earned: opened from the ₴ button, whose coin grows into the page.
 import { h, icon, kyiv, weekday, dayAndMonth, capital } from './kit.js';
-import { addDays, exactMoney, figures, fullMonth, isRecent, mondayOf, monthName, monthOf, money, servicesLabel, times } from './earnings-figures.js';
+import { addDays, exactMoney, figures, fullMonth, isRecent, mondayOf, monthName, monthOf, money, servicesLabel, times, withoutFigures } from './earnings-figures.js';
 import { monthsBar, yearsWall } from './earnings-months.js';
 import { tipsOn } from './tips.js';
 
@@ -23,10 +23,10 @@ export const refreshEarnings = () => refreshOpen?.();
 
 /**
  * `load` answers what GET /api/earnings gives, `loadMonth` the rows of an older month, both nothing if that
- * failed. `hasNoSums`: GBar has never given any, so that is no failure. `tipsStore` comes from tips-store.js. The coin
- * starts at the button `from`.
+ * failed. { isNone: true } instead: GBar has never given any sums. `tipsStore` comes from tips-store.js. The coin starts
+ * at the button `from`.
  */
-export async function showEarnings(root, { load, loadMonth, hasNoSums, tipsStore, onBack, onSignedOut, from }) {
+export async function showEarnings(root, { load, loadMonth, tipsStore, onBack, onSignedOut, from }) {
   const title = h('h1', {});
   const status = h('p', { role: 'status' });
   const body = h('div', { class: 'earn-body' });
@@ -36,6 +36,8 @@ export async function showEarnings(root, { load, loadMonth, hasNoSums, tipsStore
     h('header', { class: 'top' }, back, h('div', { class: 'grow' }, title, status), toNow), body);
   /** Missing if the earnings could not be read; her tips are shown all the same. */
   let data;
+  /** GBar has never given any sums, which is no failure. */
+  let hasNoSums = false;
   /** `now` is sent only by the preview. */
   const clock = () => (data?.now ? new Date(data.now) : new Date());
   const tips = tipsOn(screen, { store: tipsStore, clock, redraw: () => shownKey && draw(), onSignedOut });
@@ -80,7 +82,7 @@ export async function showEarnings(root, { load, loadMonth, hasNoSums, tipsStore
 
     if (isWall) {
       head('Усі місяці', view.isAllRead ? `З ${dayAndMonth(view.since)} ${view.since.slice(0, 4)}` : 'Решта зʼявиться згодом', 'Назад до цього місяця', () => show());
-    } else if (view.isThisMonth) head('Заробіток', view.status ?? '', 'Назад до розкладу', onBack);
+    } else if (view.isThisMonth) head('Заробіток', view.status, 'Назад до розкладу', onBack);
     else headOfOlder(view.month);
 
     const top = !move ? body.querySelector('.scroll')?.scrollTop : isWall ? wallTop : 0;
@@ -134,6 +136,11 @@ export async function showEarnings(root, { load, loadMonth, hasNoSums, tipsStore
     touchedUntil = 0;
   }
 
+  function take(answer) {
+    hasNoSums = Boolean(answer?.isNone);
+    data = hasNoSums ? undefined : answer;
+  }
+
   async function open(start) {
     const button = start?.getBoundingClientRect();
     const disc = coin();
@@ -147,7 +154,8 @@ export async function showEarnings(root, { load, loadMonth, hasNoSums, tipsStore
       disc.classList.add('flies');
     }
     const flight = button && !calm.matches && new Promise(resolve => setTimeout(resolve, FLIGHT_MS));
-    [data] = await Promise.all([load(), tips.load(), flight]);
+    const [answer] = await Promise.all([load(), tips.load(), flight]);
+    take(answer);
     if (!screen.isConnected) return;
     isOpened = Boolean(data) || tips.hasRead(monthOf(kyiv(clock()).date));
     if (isOpened) draw('open');
@@ -157,7 +165,7 @@ export async function showEarnings(root, { load, loadMonth, hasNoSums, tipsStore
   refreshOpen = async () => {
     if (!screen.isConnected || !isOpened) return;
     const [answer] = await Promise.all([load(), tips.load(month)]);
-    if (!data) data = answer;
+    if (!data) take(answer);
     // Answers may come in another order than they were asked for.
     else if (answer?.readAt >= data.readAt) {
       // The turn of a month makes the earlier of the two an older one, maybe while it is open.
@@ -181,12 +189,6 @@ function lateNotice({ daysLate, wholeDay, nextTry }) {
   if (!daysLate) return;
   return h('p', { class: 'notice' }, h('strong', {}, 'Нових сум поки немає. '),
     `Тут усе по ${dayAndMonth(wholeDay)} включно. Наступна спроба ${nextTry}.`);
-}
-
-/** Enough for her tips. */
-function withoutFigures(now) {
-  const { date } = kyiv(now);
-  return { today: date, month: monthOf(date), isThisMonth: true };
 }
 
 function pageWithoutFigures(view, hasNoSums, retry) {

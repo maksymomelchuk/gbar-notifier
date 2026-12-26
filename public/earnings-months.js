@@ -10,7 +10,7 @@ export function monthsBar(view, openAll) {
     : h('span', {}));
   return h('nav', { class: 'months-bar', 'aria-label': 'Місяці' },
     step(view.before, 'before'),
-    view.years ? h('button', { class: 'all', onclick: openAll }, 'Усі місяці') : h('span', {}),
+    view.years.length ? h('button', { class: 'all', onclick: openAll }, 'Усі місяці') : h('span', {}),
     (view.isThisMonth && view.tips.barButton()) || step(view.after, 'after'));
 }
 

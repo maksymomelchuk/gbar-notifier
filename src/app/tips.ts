@@ -25,7 +25,7 @@ interface Tip {
   deletedAt?: string;
 }
 
-interface TipsAnswer {
+export interface TipsAnswer {
   status: number;
   body: Record<string, unknown>;
 }

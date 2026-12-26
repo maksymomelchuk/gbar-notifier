@@ -40,13 +40,14 @@ function show(...children) {
 /** Throws without an answer. */
 async function ask(path, params = {}) {
   const query = String(new URLSearchParams({ ...params, ...(PREVIEW && { state: PREVIEW.state, at: PREVIEW.at }) }));
-  const res = await fetch(path + (query && `?${query}`), { signal: AbortSignal.timeout(8000) });
-  if (res.status === 401) {
+  const { status, json } = await askServer('GET', path + (query && `?${query}`));
+  if (status === 401) {
     localStorage.removeItem(SAVED_KEY);
     return { signedOut: true };
   }
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return { data: await res.json() };
+  if (json?.error === 'no_earnings_yet') return { data: { isNone: true } };
+  if (status !== 200 || !json) throw new Error(`HTTP ${status}`);
+  return { data: json };
 }
 
 async function loadSchedule() {
@@ -82,7 +83,7 @@ async function scheduleScreen() {
     schedule, status, onNoData,
     offset: clockOffset(schedule),
     onSettings: settingsScreen,
-    onEarnings: event => earningsScreen(event, !schedule.hasEarnings),
+    onEarnings: earningsScreen,
   });
 
   const saved = !PREVIEW && !isSchedule() && savedSchedule();
@@ -121,15 +122,14 @@ function noDataScreen() {
 
 // ---------- earnings ----------
 
-function earningsScreen(event, hasNoSums = false) {
+function earningsScreen(event) {
   turn++;
   showEarnings(root, {
     load: () => loadEarnings('/api/earnings'),
     loadMonth: month => loadEarnings('/api/earnings/month', { month }),
-    hasNoSums,
     tipsStore: createTips(PREVIEW && askPreview),
     onBack: scheduleScreen,
-    onSignedOut: () => signInScreen(),
+    onSignedOut: signedOut,
     from: event?.currentTarget,
   });
 }

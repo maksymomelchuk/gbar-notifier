@@ -5,7 +5,7 @@ const { describe, it } = require('node:test');
 const { spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
-const { createBox, createPhone, sleep } = require('./support/box');
+const { createBox, createPhone, signedInPhone, sleep } = require('./support/box');
 
 const NOW = '2026-12-25T10:00:00Z';
 const FILE = 'tips.json';
@@ -30,12 +30,6 @@ function check(name, run, now = NOW) {
       await box.close();
     }
   });
-}
-
-async function signedInPhone(box, app, name = 'iPhone') {
-  const phone = createPhone(app);
-  assert.equal((await phone.signIn(box.addPhone(name))).status, 200);
-  return phone;
 }
 
 /** public/tips-store.js as it runs on this phone. `line.answers` false: the request arrives and its answer is lost. */
@@ -358,6 +352,29 @@ describe('tips', { concurrency: 6 }, () => {
     assert.deepEqual([pays(), await box.pays(phone)], [[170], [170]]);
   });
 
+  check('the phone: the id of an entry that may have been saved is used again until a reading tells', async (box, app) => {
+    const phone = await signedInPhone(box, app);
+    const { store, line } = await storeOn(phone);
+    const fail = async date => {
+      line.answers = false;
+      const tip = { ...add(1), id: store.newId(), date };
+      await store.add(tip);
+      line.answers = true;
+      return tip.id;
+    };
+    const id = await fail('2026-10-05');
+    assert.equal(store.newId(), id);
+    // Not the months of that entry.
+    await store.read();
+    assert.equal(store.newId(), id);
+    await store.read('2026-10');
+    assert.notEqual(store.newId(), id);
+    const next = await fail('2026-12-24');
+    assert.equal((await store.add({ ...add(1), id: next })).ok, true);
+    assert.notEqual(store.newId(), next);
+    assert.deepEqual([await box.pays(phone, '2026-10'), await box.pays(phone)], [[100], [100]]);
+  });
+
   check('the phone: a refresh that overlaps with a change does not hide it', async (box, app) => {
     const { store, line, pays } = await storeOn(await signedInPhone(box, app));
     line.before = async () => {
@@ -369,8 +386,8 @@ describe('tips', { concurrency: 6 }, () => {
   });
 
   it('ids are new each time and good for the server', async () => {
-    const { newTipId } = await import('../public/tips-store.js');
-    const ids = Array.from({ length: 100 }, newTipId);
+    const { createTips } = await import('../public/tips-store.js');
+    const ids = Array.from({ length: 100 }, createTips().newId);
     assert.equal(new Set(ids).size, 100);
     assert.ok(ids.every(id => /^[\w-]{8,64}$/.test(id)));
   });

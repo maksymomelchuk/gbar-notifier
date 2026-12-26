@@ -1,3 +1,4 @@
+const assert = require('node:assert/strict');
 const { execFileSync, spawn } = require('child_process');
 const fs = require('fs');
 const http = require('http');
@@ -149,4 +150,10 @@ function createPhone(app, address = '10.0.0.1') {
   };
 }
 
-module.exports = { CHROME, createBox, createPhone, until, sleep };
+async function signedInPhone(box, app, name = 'iPhone', address) {
+  const phone = createPhone(app, address);
+  assert.equal((await phone.signIn(box.addPhone(name))).status, 200);
+  return phone;
+}
+
+module.exports = { CHROME, createBox, createPhone, signedInPhone, until, sleep };

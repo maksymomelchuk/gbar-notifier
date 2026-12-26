@@ -10,7 +10,7 @@ import { Pusher } from './push';
 import { widgetData } from './schedule';
 import { Handler, listFiles, PUBLIC_DIR, send, sendJson } from './server';
 import { AppState, sameSecret, Session, SESSION_MS } from './state';
-import { Tips } from './tips';
+import { Tips, TipsAnswer } from './tips';
 import { Earnings, Schedule, ScheduleAnswer } from './types';
 
 const COOKIE = '__Host-session';
@@ -84,21 +84,21 @@ function serviceWorker(): string {
   return `const BUILD = ${JSON.stringify(build)};\n${fs.readFileSync(path.join(PUBLIC_DIR, 'sw.js'), 'utf-8')}`;
 }
 
-/** The sums are only in these answers: never in the log, a notification or the widget. `guard` lets a request through or not. */
-export function tipsRoutes(tips: Tips, guard: (handler: Handler) => Handler): Record<string, Handler> {
-  const change = (work: (body: Record<string, unknown>) => ReturnType<Tips['add']>): Handler => guard(async (req, res) => {
-    const { status, body } = work(await readBody(req));
+/** The sums are only in these answers: never in the log, a notification or the widget. The preview has more than one `Tips`. */
+export function tipsRoutes(tipsFor: (url: URL) => Tips, guard: (handler: Handler) => Handler): Record<string, Handler> {
+  const change = (work: (tips: Tips, body: Record<string, unknown>) => TipsAnswer): Handler => guard(async (req, res, url) => {
+    const { status, body } = work(tipsFor(url), await readBody(req));
     sendJson(res, status, body);
   });
   return {
     'GET /api/tips': guard((_req, res, url) => {
-      const { status, body } = tips.read(url.searchParams.get('month'));
+      const { status, body } = tipsFor(url).read(url.searchParams.get('month'));
       sendJson(res, status, body);
     }),
-    'POST /api/tips': change(body => tips.add(body)),
-    'POST /api/tips/fix': change(body => tips.fix(body)),
-    'POST /api/tips/delete': change(body => tips.delete(body)),
-    'POST /api/tips/restore': change(body => tips.restore(body)),
+    'POST /api/tips': change((tips, body) => tips.add(body)),
+    'POST /api/tips/fix': change((tips, body) => tips.fix(body)),
+    'POST /api/tips/delete': change((tips, body) => tips.delete(body)),
+    'POST /api/tips/restore': change((tips, body) => tips.restore(body)),
   };
 }
 
@@ -182,7 +182,7 @@ export function createRoutes(
       else sendJson(res, 404, { error: 'no_such_month' });
     }),
 
-    ...tipsRoutes(tips, handler => signedIn((_session, req, res, url) => handler(req, res, url))),
+    ...tipsRoutes(() => tips, handler => signedIn((_session, req, res, url) => handler(req, res, url))),
 
     'GET /api/push': signedIn((_session, _req, res) => sendJson(res, 200, { publicKey: state.data.vapid.publicKey })),
 

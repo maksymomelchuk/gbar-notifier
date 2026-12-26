@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { describe, it } = require('node:test');
 const fs = require('fs');
 const vm = require('vm');
-const { createBox, createPhone, until, sleep } = require('./support/box');
+const { createBox, createPhone, signedInPhone, until, sleep } = require('./support/box');
 const { kyivDate, kyivTime } = require('../dist/app/dates');
 
 const NOW = '2026-12-25T10:00:00Z';
@@ -31,12 +31,6 @@ function check(name, run, now = NOW) {
       await box.close();
     }
   });
-}
-
-async function signedInPhone(box, app, name = 'iPhone', address) {
-  const phone = createPhone(app, address);
-  assert.equal((await phone.signIn(box.addPhone(name))).status, 200);
-  return phone;
 }
 
 async function subscribedPhone(box, app, name) {

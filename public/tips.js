@@ -1,8 +1,7 @@
 // Her tips on the earnings screen: the button in the bar under her thumb, the sheet it opens, and the lines beside
 // the sums of GBar, which are only read here. tips-store.js talks to the server.
-import { h, kyiv, dayAndMonth } from './kit.js';
-import { addDays, mondayOf, money, monthBefore, monthOf } from './earnings-figures.js';
-import { newTipId } from './tips-store.js';
+import { h, kyiv } from './kit.js';
+import { addDays, dayWord, money, monthBefore, monthOf } from './earnings-figures.js';
 
 const QUICK = [50, 100, 200];
 const MOST_DIGITS = 5;
@@ -27,15 +26,13 @@ const line = (name, pay) => h('p', { class: 'tip-line' }, h('span', {}, name), h
 
 /**
  * `clock` gives the time of the screen, `redraw` draws the page again after every change, `onSignedOut` leaves it.
- * The methods that return elements take the view of figures(), or only { today, month, isThisMonth } if there are none.
+ * The methods that return elements take the view of figures().
  */
 export function tipsOn(screen, { store, clock, redraw, onSignedOut }) {
   /** While the sheet is open: closes it. */
   let closeSheet;
   /** The entry that has just come, for its little jump. */
   let fresh;
-  /** The id of an entry that may have been saved although no answer came. Used again until the server says what it has. */
-  let unsure;
   let deafUntil = 0;
   let barTimer;
   const bar = h('div', { class: 'tip-bar', role: 'status' });
@@ -52,8 +49,7 @@ export function tipsOn(screen, { store, clock, redraw, onSignedOut }) {
   async function load(month) {
     const isOlder = month && month < monthBefore(monthOf(today()));
     const results = await Promise.all([store.read(), isOlder && store.read(month)]);
-    if (results.some(result => result?.reason === 'signed-out')) return leave();
-    if (results.every(result => !result || result.ok)) unsure = undefined;
+    if (results.some(result => result?.reason === 'signed-out')) leave();
   }
   function leave() {
     closeSheet?.();
@@ -82,11 +78,11 @@ export function tipsOn(screen, { store, clock, redraw, onSignedOut }) {
 
   // ---------- choosing a sum ----------
 
-  const ofDay = date => (date === today() ? 'за сьогодні' : date === addDays(today(), -1) ? 'за вчора' : `за ${dayAndMonth(date)}`);
+  const ofDay = date => `за ${dayWord(date, today())}`;
 
   /** For a new tip on `date`, or to fix `entry`. With `isSwitchable` she can still go over to yesterday. */
   function openSheet({ date, entry, isSwitchable }) {
-    const id = entry?.id ?? unsure ?? newTipId();
+    const id = entry?.id ?? store.newId();
     let isOpen = true;
     let isBusy = false;
     let hasFailed = false;
@@ -132,7 +128,6 @@ export function tipsOn(screen, { store, clock, redraw, onSignedOut }) {
       const isFinal = result.ok || OUTDATED[result.reason];
       hasFailed = !isFinal;
       if (isFinal) {
-        if (!entry) unsure = undefined;
         fresh = result.tip?.id;
         say(OUTDATED[result.reason] ?? text, result.ok);
         return isOpen ? close() : redraw();
@@ -169,15 +164,14 @@ export function tipsOn(screen, { store, clock, redraw, onSignedOut }) {
 
     /** After a failure only a new reading can tell whether the entry has arrived all the same. */
     async function settle() {
-      if (!entry) unsure = id;
       await load(monthOf(date));
       redraw();
     }
-    function close() {
-      if (isBusy) return;
+    const dismiss = () => {
       sheet.close();
       closed();
-    }
+    };
+    const close = () => isBusy || dismiss();
     function closed() {
       if (!isOpen) return;
       isOpen = false;
@@ -194,7 +188,7 @@ export function tipsOn(screen, { store, clock, redraw, onSignedOut }) {
     sheet.addEventListener('click', event => event.target === sheet && tap(close)());
     sheet.addEventListener('cancel', event => isBusy && event.preventDefault());
     sheet.addEventListener('close', closed);
-    closeSheet = () => { sheet.close(); closed(); };
+    closeSheet = dismiss;
     document.body.append(sheet);
     sheet.showModal();
   }
@@ -239,7 +233,7 @@ export function tipsOn(screen, { store, clock, redraw, onSignedOut }) {
     month(view) {
       const tips = sum(ofMonth(view.month));
       return tips > 0 && h('div', { class: 'tip-month' }, line('Чайові', tips),
-        view.total && !view.total.isEmpty && line('Разом із чайовими', view.total.pay + tips));
+        !view.total.isEmpty && line('Разом із чайовими', view.total.pay + tips));
     },
 
     /** Under the sum of the days from `from` to `to`. */
@@ -250,8 +244,8 @@ export function tipsOn(screen, { store, clock, redraw, onSignedOut }) {
 
     /** Today, and every other day of this page that has tips and can't be opened in the chart. */
     days(view) {
-      const isShown = ({ date }) => (view.isThisMonth && date === view.today)
-        || ((monthOf(date) === view.month || (!view.days && date === addDays(view.today, -1))) && !isInChart(view, date));
+      const isOnPage = date => monthOf(date) === view.month || date === view.alsoTipsOf;
+      const isShown = ({ date }) => (view.isThisMonth && date === view.today) || (isOnPage(date) && !isInChart(view, date));
       const dates = [...new Set(store.list().filter(isShown).map(({ date }) => date))].sort().reverse();
       return dates.map(date => {
         const tips = between(date, date);
