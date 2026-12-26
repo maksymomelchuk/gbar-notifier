@@ -1,11 +1,13 @@
 import { kyivDate, kyivInstant, kyivTime, previousMonthStart } from './app/dates';
 import { Earnings } from './app/types';
 import { Alert, Attempts } from './attempts';
+import { SUMMARY_AT } from './check-times';
 import { EARNINGS_FILE, errorText, readJson, writeJson } from './files';
 import { OldMonths } from './old-months';
 import { parseBalance, parseSalary } from './salary-page';
 
-const READ_AT = '20:00';
+// Right after the evening summary.
+const READ_AT = SUMMARY_AT;
 const READING = { what: 'the earnings', problem: 'Заробіток не оновлено', meanwhile: 'У застосунку лишилися попередні суми.' };
 
 export type FetchSalary = (from: string, to: string) => Promise<string>;

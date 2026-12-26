@@ -39,7 +39,6 @@ export interface AppConfig {
   telegramChatId: string;
   testTelegramChatId?: string;
   telegramBookings: boolean;
-  pollIntervalMinutes: number;
   daysAhead: number;
   gbarLogin?: string;
   gbarPassword?: string;

@@ -92,6 +92,19 @@ async function createBox({ now, signedIn = true } = {}) {
       return child.log.slice(from);
     },
 
+    /** One tick of the notifier's clock, without waiting for the real one. Resolves when everything it started is done.
+     *  Without a time it only waits until the notifier has nothing left to do. */
+    async tick(child, iso) {
+      if (iso) clock = iso;
+      const done = new Promise(resolve => child.once('message', resolve));
+      child.send({ settle: true, tick: iso });
+      let timer;
+      const limit = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`The tick at ${iso} never ended:\n${child.log.slice(-2000)}`)), 20_000);
+      });
+      await Promise.race([done, limit]).finally(() => clearTimeout(timer));
+    },
+
     async startApp(env) {
       const port = env?.APP_PORT ?? await freePort();
       const child = run('app/index.js', { APP_PORT: String(port), ...env });

@@ -36,13 +36,15 @@ async function startPlay({ port, paid = 5000 } = {}) {
   // The months before were settled.
   box.gbar.balanceBefore = -box.gbar.salary.filter(row => !row.payout && row.date < `${today.slice(0, 7)}-01`).reduce((sum, row) => sum + row.pay, 0);
 
-  const notifier = await box.startNotifier({ POLL_INTERVAL_MINUTES: '1' });
+  const notifier = await box.startNotifier();
   const env = port ? { APP_PORT: String(port) } : {};
   let app = await box.startApp(env);
   Object.assign(env, { APP_PORT: new URL(app.url).port });
 
+  /** The next half hour, when all days are read. */
   const poll = async () => {
-    now = new Date(now.getTime() + 60_000);
+    const half = 30 * 60_000;
+    now = new Date((Math.floor(now.getTime() / half) + 1) * half);
     return box.poll(notifier, now.toISOString());
   };
   const commands = {

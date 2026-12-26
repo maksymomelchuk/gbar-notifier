@@ -11,7 +11,6 @@ export interface Message {
 }
 
 const MAX_LINES = 4;
-const STALE_AFTER_MS = 30 * 60 * 1000;
 
 const dayFormat = new Intl.DateTimeFormat('uk-UA', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' });
 const dateFormat = new Intl.DateTimeFormat('uk-UA', { timeZone: 'Europe/Kyiv', day: 'numeric', month: 'long' });
@@ -58,12 +57,13 @@ function countLabel(n: number): string {
 export function summaryMessage(schedule: Schedule | undefined, now: Date = new Date()): Message {
   const tomorrow = addDays(kyivDate(now), 1);
   const bookings = schedule && activeBookings(schedule, tomorrow);
-  if (!schedule || !bookings) {
+  const check = schedule?.checks.near;
+  if (!bookings || !check) {
     return { title: 'Розклад на завтра невідомий', body: 'GBar не відповідає. Перевірте записи в GBar.', url: '/' };
   }
 
-  const updatedAt = new Date(schedule.updatedAt);
-  const stale = now.getTime() - updatedAt.getTime() > STALE_AFTER_MS;
+  const updatedAt = new Date(check.at);
+  const stale = now >= new Date(check.lateAt);
   return {
     title: bookings.length
       ? `Завтра ${countLabel(bookings.length)}, ${bookings.length > 1 ? 'перший ' : ''}о ${bookings[0].start}`

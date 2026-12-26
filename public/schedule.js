@@ -1,11 +1,9 @@
 // The schedule screen: a row of 8 days on top and one day below, swiped left and right.
 import {
   h, icon, tag, kyiv, daysBetween, dayAndMonth, weekday, weekdayShort, capital, dayName, countLabel, active, age,
-  placed, focusOf, utc, minutes,
+  placed, focusOf, utc, minutes, whenText, isLate,
 } from './kit.js';
 import { dayPage } from './day.js';
-
-const STALE_AFTER_MIN = 30;
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 let selectedDate;
@@ -47,6 +45,7 @@ function buildView(schedule, status, now) {
     now, today, time, days, status, focus,
     past: new Set(placed(days[0]).filter(i => i.to <= minutes(time)).map(i => i.booking)),
     updatedAt: new Date(schedule.updatedAt),
+    isLate: isLate(schedule, now),
   };
 }
 
@@ -207,13 +206,12 @@ function dayButton(day, view) {
 }
 
 /** What to say about the age of the schedule; nothing when it is fresh. */
-function freshnessText({ updatedAt, now, today, status }) {
-  const at = kyiv(updatedAt);
-  const when = at.date === today ? `о ${at.time}` : `${dayAndMonth(at.date)} о ${at.time}`;
+function freshnessText({ updatedAt, isLate, now, today, status }) {
+  const when = whenText(updatedAt, today);
   const saved = `Розклад збережено ${when}, ${age(updatedAt, now)}.`;
   if (status === 'offline') return ['Немає звʼязку.', saved];
   if (status === 'slow') return ['Слабкий звʼязок, оновлюємо.', saved];
-  if (status === 'fresh' && now - updatedAt > STALE_AFTER_MIN * 60_000) {
+  if (status === 'fresh' && isLate) {
     return ['GBar не відповідає.', `Останнє оновлення ${when}, ${age(updatedAt, now)}.`];
   }
 }

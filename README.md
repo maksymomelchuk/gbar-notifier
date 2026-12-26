@@ -7,7 +7,7 @@ Telegram notifications when bookings are created, changed, or cancelled in the G
 ## How it works
 
 1. Logs into `pro.gbar.com.ua` automatically via Puppeteer (or uses a manual cookie)
-2. Polls the bookings page every 5 minutes (configurable)
+2. Reads the bookings page of today and tomorrow every 5 minutes and of the next 6 days every 30 minutes, from 06:00 to midnight Kyiv time: about 670 requests a day. At night it asks for one page, at 03:00, to keep the session
 3. Parses the HTML to extract booking data (date, time, client), and reads the services from each booking's details once a day
 4. Compares with previous state to detect new/changed/cancelled bookings
 5. Sends Telegram messages in Ukrainian with the changes
@@ -100,10 +100,11 @@ PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium-browser
 | TELEGRAM_CHAT_ID | required | Your Telegram user/chat ID |
 | TEST_TELEGRAM_CHAT_ID | — | Chat for technical alerts |
 | TELEGRAM_BOOKINGS | on | `off` stops booking messages in the main chat |
-| POLL_INTERVAL_MINUTES | 5 | How often to check (minutes) |
 | DAYS_AHEAD | 7 | Days ahead to monitor |
 | GBAR_BASE_URL | https://pro.gbar.com.ua | Dashboard URL |
 | PUPPETEER_EXECUTABLE_PATH | — | Path to Chromium binary (for VPS) |
+
+The times of the checks are constants in `src/check-times.ts`.
 
 ## Tech stack
 

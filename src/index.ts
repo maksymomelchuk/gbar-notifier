@@ -4,12 +4,14 @@ import dotenv from 'dotenv';
 dotenv.config({ path: path.resolve(__dirname, '..', '.env') });
 
 import cron from 'node-cron';
-import GBarScraper from './scraper';
+import GBarScraper, { upcomingDates } from './scraper';
 import TelegramBot from './telegram';
 import BookingStore from './store';
-import { kyivDate } from './app/dates';
+import { kyivDate, kyivTime } from './app/dates';
+import { isNight, NEAR_DAYS, NEAR_DAYS_EVERY_MIN, NIGHT_ENDS_AT, OTHER_DAYS_EVERY_MIN, otherDaysDueSince, SUMMARY_AT } from './check-times';
 import { EarningsReader } from './earnings';
 import { DATA_DIR, errorText, escapeHtml, readJson, tryWriteJson } from './files';
+import { KeepSession } from './keep-session';
 import { ScheduleWriter } from './schedule-file';
 import { Services } from './services';
 import { runStructureCheck } from './structure-check';
@@ -24,7 +26,6 @@ const rawConfig = {
   telegramChatId: process.env.TELEGRAM_CHAT_ID,
   testTelegramChatId: process.env.TEST_TELEGRAM_CHAT_ID || undefined,
   telegramBookings: process.env.TELEGRAM_BOOKINGS !== 'off',
-  pollIntervalMinutes: parseInt(process.env.POLL_INTERVAL_MINUTES || '') || 5,
   daysAhead: parseInt(process.env.DAYS_AHEAD || '') || 7,
   gbarLogin: process.env.GBAR_LOGIN,
   gbarPassword: process.env.GBAR_PASSWORD,
@@ -68,6 +69,7 @@ const bot = new TelegramBot(config.telegramToken, config.telegramChatId);
 const store = new BookingStore();
 const services = new Services(id => scraper.fetchServices(id));
 const schedule = new ScheduleWriter(id => services.of(id));
+const keepSession = new KeepSession(keepSessionAlive);
 const earnings = new EarningsReader((from, to) => scraper.fetchSalary(from, to), text => {
   // Nothing about earnings may reach the main chat, not even a warning.
   if (!config.testTelegramChatId) return Promise.resolve(true);
@@ -163,9 +165,23 @@ async function sendAlert(label: string, send: () => Promise<void>): Promise<bool
   return trySend(label, send);
 }
 
+/** The days to read now. The other days wait for their half hour, but one that could not be read or believed then doesn't. */
+async function fetchDueDays(allDays: boolean): Promise<BookingsByDate> {
+  const now = new Date();
+  const dates = upcomingDates(config.daysAhead, now);
+  const due = dates.filter((date, i) => allDays || i < NEAR_DAYS || schedule.readAt(date) < otherDaysDueSince(now));
+  const bookings = await scraper.fetchDays(due);
+
+  const rest = dates.filter(date => !due.includes(date));
+  if (!rest.length || !store.isAnyGone(bookings)) return bookings;
+  console.log('A booking is not where it was, reading the other days too');
+  return { ...bookings, ...await scraper.fetchDays(rest) };
+}
+
 /** Reads GBar, records what changed and announces it. */
-async function checkBookings(): Promise<BookingsByDate> {
-  const currentBookings = await scraper.fetchUpcomingBookings(config.daysAhead);
+async function checkBookings(allDays: boolean): Promise<BookingsByDate> {
+  scraper.pages.clear();
+  const currentBookings = await fetchDueDays(allDays);
   loginFailures = 0;
   nextLoginAttemptAt = 0;
 
@@ -208,8 +224,7 @@ async function checkBookings(): Promise<BookingsByDate> {
   return currentBookings;
 }
 
-// The 20:00 poll and the 20:00 summary start together. Taking turns keeps each change
-// from being seen by both or by neither.
+// One thing at a time: two checks at once could announce a change twice.
 let queue: Promise<void> = Promise.resolve();
 let waiting = 0;
 
@@ -234,12 +249,12 @@ function inTurn(work: () => Promise<unknown>): Promise<void> {
 }
 
 /** Returns undefined if GBar could not be read. */
-async function poll(isRetry: boolean = false): Promise<BookingsByDate | undefined> {
+async function poll(allDays: boolean, isRetry: boolean = false): Promise<BookingsByDate | undefined> {
   const timestamp = new Date().toLocaleString('uk-UA');
   console.log(`[${timestamp}] Polling for booking changes...`);
 
   try {
-    const currentBookings = await checkBookings();
+    const currentBookings = await checkBookings(allDays);
 
     consecutiveErrors = 0;
     sessionExpiredNotified = false;
@@ -269,7 +284,7 @@ async function poll(isRetry: boolean = false): Promise<BookingsByDate | undefine
       const refreshed = await refreshCookies();
       if (refreshed) {
         console.log('Retrying poll with fresh cookies...');
-        return poll(true);
+        return poll(allDays, true);
       }
 
       if (!sessionExpiredNotified) {
@@ -304,21 +319,22 @@ async function countError(error: unknown): Promise<void> {
 }
 
 /** Never throws: without the services everything else works as before. */
-async function updateServices(bookings: BookingsByDate): Promise<void> {
+async function updateServices(): Promise<void> {
   try {
-    await services.update(Object.values(bookings).flatMap(day => day ?? []));
+    await services.update(store.bookings());
     schedule.updateServices();
   } catch (error) {
     console.error('Could not update the services:', errorText(error));
   }
 }
 
-function regularCheck(): Promise<void> {
+function regularCheck(withSummary: boolean = false): Promise<void> {
   return inTurn(async () => {
-    const currentBookings = await poll();
+    const currentBookings = await poll(isFirstRun || withSummary);
+    if (withSummary) await sendEveningSummary(currentBookings);
     if (!currentBookings) return;
-    // In a turn of its own, so that the 20:00 summary doesn't wait for it.
-    void inTurn(() => updateServices(currentBookings));
+    // In a turn of its own, so that a slow one is not taken for a check that hangs.
+    void inTurn(updateServices);
     // After everything that waits now, but not in a turn: nothing may wait for the earnings.
     void queue.then(() => earnings.update());
   });
@@ -329,18 +345,34 @@ function withoutToday(bookings: BookingsByDate): BookingsByDate {
   return rest;
 }
 
-async function eveningSummary(): Promise<void> {
-  console.log('Sending evening summary...');
-  const currentBookings = await poll();
+async function sendEveningSummary(currentBookings: BookingsByDate | undefined): Promise<void> {
   if (!currentBookings) return console.error('Evening summary skipped: GBar could not be read');
   const sent = await trySend('evening summary', () => bot.notifyDailySummary(withoutToday(currentBookings)));
   if (sent) console.log('Evening summary sent!');
 }
 
+/** Reads a page and ignores what is on it. A failure is only logged, never a reason to log in or to alert. */
+async function keepSessionAlive(): Promise<boolean> {
+  const { success, error } = await scraper.testConnection();
+  console.log(success ? 'Night: the session is kept alive' : `Night: could not keep the session alive: ${error}`);
+  return success;
+}
+
+/** Every 5 minutes, day and night. */
+function tick(): void {
+  const now = new Date();
+  if (isNight(now)) return void keepSession.tick(now);
+
+  const isSummary = config.telegramBookings && kyivTime(now) === SUMMARY_AT;
+  // What this one would have read is read by the next one, but the summary has only this chance.
+  if (waiting && !isSummary) return console.log('Previous check is still running, skipping this poll');
+  void regularCheck(isSummary);
+}
+
 async function start(): Promise<void> {
   console.log('=== GBar Booking Notifier ===');
-  console.log(`Polling every ${config.pollIntervalMinutes} minutes`);
-  console.log(`Checking ${config.daysAhead} days ahead`);
+  console.log(`Today and tomorrow every ${NEAR_DAYS_EVERY_MIN} minutes, up to ${config.daysAhead} days ahead every ${OTHER_DAYS_EVERY_MIN}`);
+  console.log(`No checks from midnight to ${NIGHT_ENDS_AT} Kyiv time`);
   console.log(`Dashboard: ${config.baseUrl}`);
   console.log(`Auto-login: ${config.gbarLogin ? 'enabled' : 'disabled'}`);
   console.log('');
@@ -355,7 +387,7 @@ async function start(): Promise<void> {
     console.error('Telegram bot FAILED:', telegramTest.error);
   }
 
-  if (!config.cookieString && config.gbarLogin && config.gbarPassword) {
+  if (!config.cookieString && config.gbarLogin && config.gbarPassword && !isNight(new Date())) {
     console.log('No cookie string provided, logging in with credentials...');
     const loginOk = await refreshCookies();
     if (!loginOk) {
@@ -367,31 +399,26 @@ async function start(): Promise<void> {
   const gbarTest = await scraper.testConnection();
   if (gbarTest.success) {
     console.log(`GBar connection OK: ${gbarTest.message}`);
+    keepSession.wasRead();
   } else {
     console.error('GBar connection FAILED:', gbarTest.error);
     console.error('Check your GBAR_COOKIE_STRING or GBAR_LOGIN/GBAR_PASSWORD in .env');
   }
 
   console.log('');
-  console.log('Starting initial poll...');
-
-  await regularCheck();
-
-  const cronExpr = `*/${config.pollIntervalMinutes} * * * *`;
-  cron.schedule(cronExpr, () => {
-    if (waiting) return console.log('Previous check is still running, skipping this poll');
-    return regularCheck();
-  });
-  console.log(`Scheduled polling: ${cronExpr}`);
-
-  if (config.telegramBookings) {
-    cron.schedule('0 20 * * *', () => inTurn(eveningSummary), {
-      timezone: 'Europe/Kyiv'
-    });
-    console.log('Scheduled evening summary: 8:00 PM Kyiv time');
+  if (isNight(new Date())) {
+    // What changes until then is compared with the saved bookings and announced in the morning.
+    console.log(`Night: the first check is at ${NIGHT_ENDS_AT}`);
   } else {
-    console.log('TELEGRAM_BOOKINGS=off: only alerts go to Telegram');
+    console.log('Starting initial poll...');
+    await regularCheck();
   }
+
+  // Kyiv differs from UTC by whole hours, so the minutes are the same in any timezone.
+  cron.schedule(`*/${NEAR_DAYS_EVERY_MIN} * * * *`, tick);
+  console.log(config.telegramBookings
+    ? `Evening summary: ${SUMMARY_AT} Kyiv time`
+    : 'TELEGRAM_BOOKINGS=off: only alerts go to Telegram');
 
   console.log('\nNotifier is running! Press Ctrl+C to stop.\n');
 }
