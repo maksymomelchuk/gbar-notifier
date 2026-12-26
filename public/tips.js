@@ -93,7 +93,8 @@ export function tipsOn(screen, { store, clock, redraw, onSignedOut }) {
     const choices = h('div', {});
     const problem = h('p', { class: 'tip-problem', role: 'alert' });
     const sheet = h('dialog', { class: 'tip-sheet', 'aria-labelledby': 'tip-title' },
-      h('h2', { id: 'tip-title' }, entry ? `Чайові ${money(entry.pay)}` : 'Чайові'),
+      // Takes the focus, or Safari draws a ring around the first button.
+      h('h2', { id: 'tip-title', tabindex: '-1', autofocus: true }, entry ? `Чайові ${money(entry.pay)}` : 'Чайові'),
       isSwitchable ? daySwitch() : h('p', {}, ofDay(date)),
       choices, problem,
       h('button', { class: 'quiet', onclick: tap(() => close()) }, 'Закрити'));
@@ -231,8 +232,8 @@ export function tipsOn(screen, { store, clock, redraw, onSignedOut }) {
           again.disabled = false;
           redraw();
         },
-      }, 'Спробувати знову');
-      return h('p', { class: 'notice tip-notice' }, h('strong', {}, 'Чайові не завантажились.'), ' ', again);
+      }, 'Оновити');
+      return h('p', { class: 'notice tip-notice' }, h('strong', {}, 'Чайові не завантажились'), again);
     },
 
     month(view) {

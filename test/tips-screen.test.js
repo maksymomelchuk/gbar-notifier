@@ -384,15 +384,15 @@ describe('tips on the screen', { concurrency: 3 }, () => {
     const good = fs.readFileSync(box.data('tips.json'), 'utf-8');
     fs.writeFileSync(box.data('tips.json'), 'broken');
     await open(phone);
-    await phone.reads(/Чайові не завантажились\. Спробувати знову/);
+    await phone.reads(/Чайові не завантажились Оновити/);
     await phone.reads(/2 400 ₴/);
     await phone.pickDay(18);
     await phone.readsNot(/\+ Чайові|Разом із чайовими|Чайові сьогодні/);
-    await phone.press('Спробувати знову');
+    await phone.press('Оновити');
     await sleep(300);
     await phone.reads(/Чайові не завантажились/);
     fs.writeFileSync(box.data('tips.json'), good);
-    await phone.press('Спробувати знову');
+    await phone.press('Оновити');
     await phone.reads(/Разом із чайовими 2 500 ₴/);
     await phone.readsNot(/не завантажились/);
     assert.equal(box.telegram.to('maksym').length, 1);

@@ -24,7 +24,7 @@
 .tip-day .tip-line { padding: 9px 0 0; font-size: 16px; color: var(--ink); }
 .tip-day .tip-entries { padding-top: 10px; }
 
-.tip-notice { padding-block: 2px; }
+.tip-notice { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-block: 2px; }
 .tip-notice button { padding: 0 4px; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
 .tip-notice button:disabled { opacity: 0.5; }
 .hero .tip-again { margin-top: 10px; padding: 0 20px; border-radius: 22px; background: var(--card); font-weight: 650; }
@@ -32,6 +32,7 @@
 /* ---------- the sheet: the sums are coins, like the one that opens this screen ---------- */
 
 .tip-sheet { margin-bottom: max(calc(env(safe-area-inset-bottom) + 10px), calc(var(--keyboard, 0px) + 8px)); }
+.tip-sheet h2 { outline: 0; }
 .tip-sheet > p:not(.tip-problem) { margin: 2px 0 16px; }
 .tip-sheet .choices { margin: 14px 0 18px; background: rgb(255 255 255 / 0.12); }
 .tip-sheet .choices button { min-height: 44px; }
