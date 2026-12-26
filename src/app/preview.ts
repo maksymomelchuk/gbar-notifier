@@ -41,7 +41,7 @@ const routes: Record<string, Handler> = {
   },
   'GET /api/earnings': (_req, res, url) => {
     const { now } = madeUp(url);
-    sendJson(res, 200, previewEarnings(url.searchParams.get('state') ?? '', now));
+    sendJson(res, 200, previewEarnings(url.searchParams.get('state') ?? '', now, Boolean(url.searchParams.get('months'))));
   },
   'GET /preview/widget-data': (_req, res, url) => {
     const { schedule, now, date } = madeUp(url);

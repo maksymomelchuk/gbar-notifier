@@ -42,7 +42,9 @@ function sum(rows) {
 export function figures(earnings, now, month) {
   const { date: today, time } = kyiv(now);
   const thisMonth = monthOf(today);
-  if (!month || month < monthBefore(thisMonth)) month = thisMonth;
+  // The preview's designs with all months; the real answer has only two.
+  const since = earnings.history && earnings.rows.reduce((first, row) => (row.date < first ? row.date : first), today);
+  if (!month || month < (since ? monthOf(since) : monthBefore(thisMonth))) month = thisMonth;
   const isThisMonth = month === thisMonth;
 
   const read = kyiv(new Date(earnings.readAt));
@@ -54,9 +56,9 @@ export function figures(earnings, now, month) {
   const days = Array.from({ length: daysIn(month) }, (_, i) => {
     const date = addDays(`${month}-01`, i);
     const { isEmpty, ...of } = between(date, date);
-    return { date, day: i + 1, ...of, kind: date > lastDay ? 'unknown' : isEmpty ? 'free' : 'worked' };
+    return { date, day: i + 1, ...of, kind: date > lastDay || date < since ? 'unknown' : isEmpty ? 'free' : 'worked' };
   });
-  const known = days.filter(d => d.date <= lastDay);
+  const known = days.filter(d => d.date <= lastDay && !(d.date < since));
   const best = known.reduce((top, d) => (d.pay > 0 && d.pay >= (top?.pay ?? 0) ? d : top), undefined);
   const rowsOf = wanted => rows.filter(row => monthOf(row.date) === wanted);
   const inMonth = rowsOf(month);
@@ -74,11 +76,12 @@ export function figures(earnings, now, month) {
   const weeksAgo = daysBetween(monday, mondayOf(today)) / 7;
 
   return {
-    today, month, isThisMonth, lastDay, days, best,
+    today, since, month, isThisMonth, lastDay, days, best,
     sources: sources.filter(s => s.pay >= 0),
     deductions: sources.filter(s => s.pay < 0),
     total: sum(inMonth),
-    span: spanLabel(month, known, isThisMonth),
+    span: spanLabel(month, known, isThisMonth) + (!since || month.slice(0, 4) === thisMonth.slice(0, 4) ? '' : ` ${month.slice(0, 4)}`),
+    months: since && monthsBetween(monthOf(since), thisMonth).map(m => ({ month: m, isThis: m === thisMonth, ...sum(rowsOf(m)) })),
     status: `Станом на ${dayWord(lastDay, today)}${lastDay === read.date ? `, ${read.time}` : ''}`,
     // What to say about today, while its amounts are still to come.
     todayComes: lastDay === today ? undefined : time < READ_AT ? `після ${READ_AT}` : 'скоро',
@@ -94,8 +97,15 @@ export function figures(earnings, now, month) {
 
 function spanLabel(month, known, isThisMonth) {
   if (!isThisMonth && known.length === daysIn(month)) return monthName(month);
-  if (known.length < 2) return `1 ${genitive(month)}`;
-  return `1–${known.length} ${genitive(month)}`;
+  const first = known[0]?.day ?? 1;
+  if (known.length < 2) return `${first} ${genitive(month)}`;
+  return `${first}–${known.at(-1).day} ${genitive(month)}`;
+}
+
+function monthsBetween(first, last) {
+  const months = [];
+  for (let month = last; month >= first; month = monthBefore(month)) months.unshift(month);
+  return months;
 }
 
 /** Only good news: a slower month is not mentioned here, its numbers are one tap away anyway. */

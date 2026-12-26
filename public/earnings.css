@@ -83,3 +83,58 @@
 .source > b { font: 650 18px/1.2 var(--display); letter-spacing: -0.05em; white-space: nowrap; }
 .deductions { margin-top: 8px; }
 .more { display: block; width: 100%; min-height: 50px; margin-top: 4px; font-weight: 650; }
+
+/* ---------- past months: «Роки» ---------- */
+
+.earn .to-today[hidden] { display: none; }
+.earn[data-design] .hero { padding-top: 6px; }
+.earn .wall { padding-top: 58px; }
+
+.months-bar {
+  position: absolute; left: 16px; right: 16px; bottom: calc(var(--below) + 10px); z-index: 1;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; min-height: 56px; padding: 0 4px;
+  border-radius: 28px; background: var(--card-next); color: var(--on-next); font-size: 15px;
+}
+.months-bar button { min-height: 56px; }
+.months-bar svg { width: 18px; height: 18px; }
+.months-bar .before, .months-bar .after { display: flex; align-items: center; gap: 3px; padding: 0 10px; color: var(--on-next-soft); }
+.months-bar .after { justify-content: flex-end; }
+.months-bar .all { padding: 0 12px; font: 600 15px/1 var(--display); letter-spacing: -0.04em; }
+.earn[data-design='years'] .dome:not(.wall) { padding-bottom: calc(var(--below) + 86px); }
+
+.earn[data-move='wall'] .scroll { animation: sunrise 0.5s var(--glide) backwards; }
+.year + .year { margin-top: 28px; }
+.year header { display: grid; grid-template-columns: 1fr auto; align-items: baseline; padding: 0 6px 10px; }
+.earn .year h2 { font-size: 25px; font-weight: 700; }
+.year header b { font: 650 20px/1.2 var(--display); letter-spacing: -0.05em; }
+.year header p { grid-column: 1 / -1; font-size: 15px; color: var(--ink-soft); }
+.grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.place { position: relative; overflow: hidden; display: grid; align-content: center; justify-items: center; gap: 3px; min-height: 64px; padding: 0 2px; border-radius: 20px; font-size: 13px; }
+span.place { color: var(--ink-soft); opacity: 0.55; }
+button.place { background: var(--card); color: var(--ink); }
+button.place::before { content: ''; position: absolute; inset: 0; background: var(--fill); transform: scaleY(var(--v)); transform-origin: 0 100%; }
+.place > * { position: relative; }
+.place small { font-size: 13px; color: var(--ink-soft); }
+.place b { font: 650 15px/1.1 var(--display); letter-spacing: -0.06em; }
+.place b.is-long { font-size: 13px; }
+button.place.best { background: var(--card-next); color: var(--on-next); }
+.place.best::before { display: none; }
+.place.best small { color: var(--on-next-soft); }
+.place[aria-current] { box-shadow: 0 0 0 2.5px var(--ink); }
+
+/* ---------- past months: «Стрічка» ---------- */
+
+.earn[data-design='strip'] .hero { display: grid; align-content: center; min-height: 153px; padding-bottom: 14px; }
+.earn[data-design='strip'] .hero .big { padding-top: 0; }
+.by-month { margin: 8px 0 18px; }
+.year-line { display: flex; justify-content: space-between; align-items: baseline; padding: 0 6px 6px; font-size: 15px; color: var(--ink-soft); }
+.year-line b { font: 650 16px/1.2 var(--display); letter-spacing: -0.05em; color: var(--ink); }
+.strip { display: flex; margin: 0 -16px; padding: 0 16px; overflow: auto hidden; scrollbar-width: none; overscroll-behavior: contain; position: relative; }
+.strip::-webkit-scrollbar { display: none; }
+.strip button { flex: 0 0 46px; display: grid; justify-items: center; font-size: 14px; line-height: 1.2; color: var(--ink-soft); }
+.strip i { position: relative; width: 100%; height: 76px; margin-bottom: 5px; border-bottom: 1px solid color-mix(in srgb, var(--ink) 30%, transparent); }
+.strip u { position: absolute; inset: auto 5px 0; height: calc(var(--v) * 100%); min-height: 4px; border-radius: 9px 9px 0 0; background: var(--column); }
+.strip .free u { inset: auto auto 5px 50%; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; }
+.strip small { min-height: 16px; font-size: 12px; }
+.strip [aria-pressed='true'] { font-weight: 700; color: var(--ink); }
+.strip [aria-pressed='true'] u { background: var(--column-chosen); }

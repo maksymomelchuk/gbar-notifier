@@ -2,6 +2,9 @@
 import { h, icon, weekday, dayAndMonth, capital } from './kit.js';
 import { figures, monthName, money, servicesLabel, times } from './earnings-figures.js';
 
+// Two designs of the way to the past months, only in the preview so far.
+const designs = window.PREVIEW?.months ? await import('./earnings-months.js').catch(() => undefined) : undefined;
+
 const TOP_SOURCES = 5;
 /** As long as the coin needs to get from the button to the middle. */
 const FLIGHT_MS = 300;
@@ -13,28 +16,41 @@ let refreshOpen;
 export const refreshEarnings = () => refreshOpen?.();
 
 /** `load` answers what GET /api/earnings gives, or nothing. The coin starts at the button `from`. */
-export async function showEarnings(root, { load, onBack, from }) {
+export async function showEarnings(root, { load, onBack, from, design }) {
   const status = h('p', { role: 'status' });
   const body = h('div', { class: 'earn-body' });
-  const screen = h('div', { class: 'earn' },
+  const title = h('h1', {}, 'Заробіток');
+  const toNow = h('button', { class: 'to-today', hidden: true, onclick: () => { isWall = false; month = undefined; draw('month'); } }, 'Цей місяць');
+  const screen = h('div', { class: 'earn', 'data-design': design },
     h('header', { class: 'top' },
-      h('button', { class: 'icon-button', 'aria-label': 'Назад до розкладу', onclick: onBack }, icon('back')),
-      h('div', { class: 'grow' }, h('h1', {}, 'Заробіток'), status)),
+      h('button', { class: 'icon-button', 'aria-label': 'Назад до розкладу', onclick: () => (isWall ? closeWall() : onBack()) }, icon('back')),
+      h('div', { class: 'grow' }, title, status), toNow),
     body);
   let data;
   let month;
   let shownKey;
+  /** The years of the design «Роки» are open. */
+  let isWall = false;
+  const closeWall = () => { isWall = false; draw('month'); };
 
   function draw(move) {
     // `now` is sent only by the preview.
-    const view = { ...figures(data, data.now ? new Date(data.now) : new Date(), month), show: other => { month = other; draw('month'); } };
-    const key = JSON.stringify(view);
+    const view = { ...figures(data, data.now ? new Date(data.now) : new Date(), month), show: other => { month = other; isWall = false; draw('month'); }, design };
+    const key = JSON.stringify([view, isWall]);
     if (key === shownKey) return;
     shownKey = key;
-    const scrolled = move ? 0 : body.querySelector('.scroll')?.scrollTop;
-    status.textContent = view.status;
+    const scrolled = move && design !== 'strip' ? 0 : body.querySelector('.scroll')?.scrollTop;
+    const strip = body.querySelector('.strip')?.scrollLeft;
+    title.textContent = isWall ? 'Усі місяці' : 'Заробіток';
+    status.textContent = isWall ? `З ${dayAndMonth(view.since)} ${view.since.slice(0, 4)}` : design && !view.isThisMonth ? `${capital(monthName(view.month))} ${view.month.slice(0, 4)}` : view.status;
+    toNow.hidden = !design || view.isThisMonth || isWall;
     screen.dataset.move = move ?? '';
-    body.replaceChildren(...[lateNotice(view), h('div', { class: 'scroll' }, page(view))].filter(Boolean));
+    body.replaceChildren(...[
+      !isWall && lateNotice(view),
+      h('div', { class: 'scroll' }, isWall ? designs.yearsWall(view) : page(view)),
+      design === 'years' && !isWall && designs.monthsBar(view, () => { isWall = true; draw('wall'); }),
+    ].filter(Boolean));
+    designs?.placeStrip(body, strip);
     if (scrolled) body.querySelector('.scroll').scrollTop = scrolled;
   }
 
@@ -54,6 +70,7 @@ export async function showEarnings(root, { load, onBack, from }) {
     data = await load();
     await flight;
     if (!screen.isConnected) return;
+    if (!designs || (data && !data.history)) design = undefined;
     if (data) draw('open');
     else body.replaceChildren(noAnswer(() => open()));
   }
@@ -80,8 +97,9 @@ function lateNotice({ daysLate, lastDay, nextTry }) {
 
 function page(view) {
   return h('div', { class: 'dome' },
-    months(view),
+    !view.design && months(view),
     hero(view),
+    view.design === 'strip' && designs.monthsStrip(view),
     view.isThisMonth && recent(view),
     lastMonthButton(view),
     view.best && chart(view),
@@ -104,8 +122,8 @@ function hero(view) {
   if (view.total.isEmpty) {
     const isNew = view.days[0].date > view.lastDay;
     return h('div', { class: 'hero' },
-      h('p', { class: 'big' }, isNew ? `${capital(monthName(view.month))} щойно почався` : 'Поки без сум'),
-      h('p', { class: 'sub' }, isNew ? `Перші суми будуть ${view.todayComes}` : 'Цього місяця послуг ще не було'));
+      h('p', { class: 'big' }, isNew ? `${capital(monthName(view.month))} щойно почався` : view.isThisMonth ? 'Поки без сум' : 'Без сум'),
+      h('p', { class: 'sub' }, isNew ? `Перші суми будуть ${view.todayComes}` : `Цього місяця послуг ${view.isThisMonth ? 'ще ' : ''}не було`));
   }
   return h('div', { class: 'hero' },
     h('p', { class: 'label' }, `Нараховано за ${view.span}`),
@@ -157,9 +175,9 @@ function chart(view) {
 
   function pick(index) {
     columns[chosen]?.classList.remove('chosen');
-    chosen = Math.min(known.length - 1, Math.max(0, index));
+    chosen = Math.min(known.at(-1).day - 1, Math.max(known[0].day - 1, index));
     columns[chosen].classList.add('chosen');
-    const day = known[chosen];
+    const day = view.days[chosen];
     title.textContent = hasBest && day === view.best ? `Найкращий день: ${dayTitle(day)}` : capital(dayTitle(day));
     value.textContent = dayText(day);
     plot.setAttribute('aria-valuenow', day.day);
@@ -172,7 +190,7 @@ function chart(view) {
 
   const plot = h('div', {
     class: 'plot', role: 'slider', tabindex: '0', 'aria-label': 'Суми по днях',
-    'aria-valuemin': 1, 'aria-valuemax': known.length,
+    'aria-valuemin': known[0].day, 'aria-valuemax': known.at(-1).day,
     // Not on touch itself: the same finger may be about to scroll the page.
     onclick: pickAt,
     onpointerdown: event => (touch = event),

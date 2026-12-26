@@ -37,7 +37,7 @@ function show(...children) {
 
 /** Throws without an answer. */
 async function ask(path) {
-  const query = PREVIEW ? `?${new URLSearchParams({ state: PREVIEW.state, at: PREVIEW.at })}` : '';
+  const query = PREVIEW ? `?${new URLSearchParams({ state: PREVIEW.state, at: PREVIEW.at, months: PREVIEW.months ?? '' })}` : '';
   const res = await fetch(path + query, { signal: AbortSignal.timeout(8000) });
   if (res.status === 401) {
     localStorage.removeItem(SAVED_KEY);
@@ -123,7 +123,7 @@ function noDataScreen() {
 
 function earningsScreen(event) {
   turn++;
-  showEarnings(root, { load: loadEarnings, onBack: scheduleScreen, from: event?.currentTarget });
+  showEarnings(root, { load: loadEarnings, onBack: scheduleScreen, from: event?.currentTarget, design: PREVIEW?.months });
 }
 
 /** Never saved on the phone. Undefined without an answer, and after a sign-out, which opens the sign-in screen. */

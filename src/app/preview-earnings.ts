@@ -36,8 +36,30 @@ function dayRows(date: string, extra: number): EarningsRow[] {
   return rows;
 }
 
+/** How many rows some months have; the others are made up, with more work in summer and in December. */
+const ROWS: Record<string, number> = { '2024-05': 21, '2024-11': 4, '2024-08': 61, '2025-02': 0, '2025-12': 104, '2026-08': 105 };
+const SEASON = [30, 38, 46, 44, 58, 76, 82, 88, 66, 48, 34, 62];
+
+/** Months before the previous one: uneven, with an empty one, a deduction and a first one that begins in the middle. */
+function pastRows(first: string, end: string, factor: number): EarningsRow[] {
+  const rows: EarningsRow[] = [];
+  for (let start = `${first}-01`; start < end; start = `${addDays(start, 32).slice(0, 7)}-01`) {
+    const month = start.slice(0, 7);
+    const count = ROWS[month] ?? SEASON[Number(month.slice(5)) - 1] + dice(month, 24) - 12;
+    const from = month === first ? 13 : 0;
+    for (let i = 0; i < count; i++) {
+      const day = from + dice(`${month} day ${i}`, 28 - from) + 1;
+      const { service, pay } = LOTTERY[dice(`${month} service ${i}`, LOTTERY.length)];
+      rows.push({ date: `${month}-${String(day).padStart(2, '0')}`, service, quantity: 1, pay: pay * factor });
+    }
+    if (month === '2025-10') rows.push({ date: `${month}-28`, other: 'Компенсація товарів', quantity: 1, pay: -3234 });
+    if (count > 40) rows.push({ date: `${month}-12`, quantity: 1, pay: 187.5 });
+  }
+  return rows;
+}
+
 /** Made-up earnings for a state of the preview, with the moment they are looked at. */
-export function previewEarnings(state: string, realNow: Date): Earnings & { now: string } {
+export function previewEarnings(state: string, realNow: Date, history = false): Earnings & { now: string; history: boolean } {
   let today = kyivDate(realNow);
   // A month needs some days to look like one.
   if (Number(today.slice(8)) < 12) today = addDays(`${today.slice(0, 7)}-01`, -4);
@@ -63,5 +85,6 @@ export function previewEarnings(state: string, realNow: Date): Earnings & { now:
     rows.push({ date: `${month}-03`, other: 'Зарплата за місяць', quantity: 1, pay: 2950 });
     rows.push({ date: lastDay, other: 'Компенсація товарів', quantity: 1, pay: -3234 });
   }
-  return { now: now.toISOString(), readAt: kyivInstant(lastDay, '20:00').toISOString(), rows };
+  if (history) rows.unshift(...pastRows(state === 'earn-long' ? '2022-09' : '2024-05', previousMonthStart(today), state === 'earn-long' ? 3 : 1));
+  return { history, now: now.toISOString(), readAt: kyivInstant(lastDay, '20:00').toISOString(), rows };
 }
