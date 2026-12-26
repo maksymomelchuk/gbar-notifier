@@ -176,7 +176,9 @@ describe('phone', { concurrency: 2 }, () => {
     // Right away, while the day may still be gliding in.
     await phone.page.evaluate(() => document.querySelector('.change .open').click());
     await phone.page.evaluate(async () => {
-      document.querySelector('.change .hide').click();
+      const [first, second] = document.querySelectorAll('.change .hide');
+      first.click();
+      second.click();
       while (document.querySelectorAll('.change').length > 1) await new Promise(requestAnimationFrame);
       document.querySelector('.change .hide').click();
     });

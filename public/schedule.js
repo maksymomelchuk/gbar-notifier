@@ -105,10 +105,12 @@ export async function swipeEnded() {
 /** She tapped × on the chip at `index`. */
 async function hide(seq, index, byKeyboard) {
   hideChange(seq);
+  ignoreTapsUntil = Infinity;
   await swipeEnded();
-  if (!shown.shell.isConnected) return;
-  redraw();
+  const isOpen = shown.shell.isConnected;
+  if (isOpen) redraw();
   ignoreTapsUntil = performance.now() + AFTER_HIDING_MS;
+  if (!isOpen) return;
   // The × that took its place, or the one before; without chips the chosen day right above.
   const others = shown.shell.querySelectorAll('.change .hide');
   const next = others[Math.min(index, others.length - 1)] ?? shown.shell.querySelector('.days [aria-pressed=true]');
