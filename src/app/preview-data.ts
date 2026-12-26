@@ -1,4 +1,6 @@
-import { addDays } from './dates';
+import { NEAR_DAYS } from '../check-times';
+import { addDays, kyivInstant } from './dates';
+import { freshness } from './schedule';
 import { Schedule, ScheduleBooking } from './types';
 
 type Row = [start: string, end: string, client: string, service: string, change?: ScheduleBooking['change']];
@@ -116,11 +118,14 @@ export function previewSchedule(state: string, today: string, now: Date, shift: 
 
   const noService = state === 'no-services';
   const noEnd = state === 'time-only';
-  const updatedAt =
-    state === 'offline' || state === 'stale' ? new Date(now.getTime() - 165 * 60_000) : new Date(now.getTime() - 3 * 60_000);
+  const isOld = ['offline', 'stale', 'settings-late'].includes(state);
+  const lastRead = (i: number): Date => {
+    if (state === 'settings-night') return kyivInstant(addDays(today, -1), '23:30');
+    return new Date(now.getTime() - (isOld ? 165 : i < NEAR_DAYS ? 3 : 13) * 60_000);
+  };
 
   return {
-    updatedAt: updatedAt.toISOString(),
+    ...freshness(Object.fromEntries(week.map((_, i) => [addDays(today, i), lastRead(i).toISOString()])), today),
     days: week.map((rows, i) => ({
       date: addDays(today, i),
       bookings: rows.map(([start, end, client, service, change]) => ({

@@ -37,6 +37,11 @@ export class ScheduleWriter {
     }
   }
 
+  /** When this day was last read and believed, in milliseconds; 0 if never. */
+  readAt(date: string): number {
+    return Date.parse(this.data.days[date]?.readAt) || 0;
+  }
+
   /** Never throws: the app's file must not get in the way of polling and Telegram. */
   record(current: BookingsByDate, diff: DiffResult, now: Date = new Date()): void {
     const at = now.toISOString();

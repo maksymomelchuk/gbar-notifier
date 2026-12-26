@@ -29,7 +29,8 @@ function madeUp(url: URL): { schedule: Schedule; now: Date; date: string } {
   const state = url.searchParams.get('state') ?? '';
   const at = url.searchParams.get('at') ?? '';
   const clock = previewClock(/^([01]\d|2[0-3]):[0-5]\d$/.test(at) ? at : kyivTime());
-  const now = kyivInstant(date, state === 'done' ? '21:40' : clock.time);
+  const fixed: Record<string, string> = { done: '21:40', 'settings-night': '02:00' };
+  const now = kyivInstant(date, fixed[state] ?? clock.time);
   return { schedule: previewSchedule(state, date, now, clock.shift), now, date };
 }
 

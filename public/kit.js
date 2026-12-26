@@ -66,6 +66,16 @@ export function dayName(date, today) {
   return ['Сьогодні', 'Завтра'][daysBetween(today, date)] ?? capital(weekday(date));
 }
 
+/** "о 14:35", with the day if that was not today. */
+export function whenText(instant, today) {
+  const at = kyiv(new Date(instant));
+  return at.date === today ? `о ${at.time}` : `${dayAndMonth(at.date)} о ${at.time}`;
+}
+
+/** Whether a check of GBar that should have happened didn't. The server knows the times and counts in the night pause. */
+export const isLate = ({ checks }, now) =>
+  Object.values(checks ?? {}).some(check => now >= new Date(check.lateAt));
+
 export function plural(n, one, few, many) {
   const last = n % 10;
   const teen = n % 100 >= 11 && n % 100 <= 14;

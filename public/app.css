@@ -214,6 +214,9 @@ input {
 .row strong, .row span { display: block; }
 .row strong { font-weight: 600; }
 .row span { font-size: 15px; color: var(--muted); }
+/* Not .row's own span: the time is what she opens this for. */
+.last-check .row span { color: inherit; }
+.hint { padding: 8px 4px 0; font-size: 14px; color: var(--muted); }
 .row.link { font-weight: 600; color: var(--pink); }
 .row.link.danger { color: var(--danger); }
 .small { padding: 0 16px; border-radius: 22px; background: var(--pink); color: var(--blue); font-weight: 650; font-size: 15px; }

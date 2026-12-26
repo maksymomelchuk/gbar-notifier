@@ -3,7 +3,7 @@ import { kyivDate } from './app/dates';
 import { DATA_DIR, errorText, readJson, tryWriteJson } from './files';
 import { Booking, BookingsByDate, BookingMap, BookingChange, DiffResult } from './types';
 
-// The 20:00 poll and the 20:00 summary are seconds apart: that is one look, not two.
+// Two readings that are only moments apart, for example around a login, are one look, not two.
 const CONFIRM_AFTER_MS = 4 * 60 * 1000;
 
 export default class BookingStore {
@@ -37,6 +37,21 @@ export default class BookingStore {
     if (tryWriteJson(this.filePath, this.stored)) {
       tryWriteJson(this.watchedPath, [...this.watchedDates]);
     }
+  }
+
+  /** Every known booking from today on, also on days that were not read this time. */
+  bookings(): Booking[] {
+    return Object.values(this.stored);
+  }
+
+  /**
+   * Whether a known booking is not on the day where it was. Was it moved or cancelled, or is GBar
+   * showing empty pages? Only all days together can tell.
+   */
+  isAnyGone(currentByDate: BookingsByDate): boolean {
+    const dateOf = new Map(Object.values(currentByDate).flatMap(day => day ?? []).map(b => [b.id, b.rawDate]));
+    return this.bookings().some(({ id, rawDate }) =>
+      dateOf.has(id) ? dateOf.get(id) !== rawDate : Boolean(currentByDate[rawDate]));
   }
 
   /**

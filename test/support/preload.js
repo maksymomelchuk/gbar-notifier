@@ -14,8 +14,9 @@ global.Date = class extends RealDate {
     return RealDate.now() + offset;
   }
 };
-process.on('message', ({ now }) => {
-  offset = RealDate.parse(now) - RealDate.now();
+process.on('message', message => {
+  if (message.settle) return void settle(message.tick);
+  offset = RealDate.parse(message.now) - RealDate.now();
 });
 process.channel?.unref();
 
@@ -23,7 +24,38 @@ process.channel?.unref();
 // and the limit for a whole check.
 const SHORTER = { 500: 10, 1500: 10, 600000: 3000 };
 const realSetTimeout = setTimeout;
-global.setTimeout = (fn, ms, ...args) => realSetTimeout(fn, SHORTER[ms] ?? ms, ...args);
+/** Requests and pauses that are going on, and node-cron's look at the clock, which comes once a second. */
+let busy = 0;
+let cronLook;
+global.setTimeout = (fn, ms, ...args) => {
+  if (ms !== 500 && ms !== 1500) {
+    const timer = realSetTimeout(fn, SHORTER[ms] ?? ms, ...args);
+    if (fn.name === 'matchTime') cronLook = { fn, timer };
+    return timer;
+  }
+  busy++;
+  return realSetTimeout(() => {
+    busy--;
+    fn(...args);
+  }, SHORTER[ms]);
+};
+const http = require('http');
+const { request } = http;
+http.request = (...args) => {
+  busy++;
+  return request(...args).once('close', () => busy--);
+};
+
+/** Lets cron look at the clock now, if it is given a time, waits until all work is done, and says so. */
+async function settle(now) {
+  if (now) {
+    offset = RealDate.parse(now) - RealDate.now();
+    clearTimeout(cronLook.timer);
+    cronLook.fn();
+  }
+  for (let quiet = 0; quiet < 3; quiet = busy ? 0 : quiet + 1) await new Promise(resolve => realSetTimeout(resolve, 3));
+  process.send('done');
+}
 // The long limit of the salary page stays longer than the others, so that a test can look at what happens meanwhile.
 const shortLimit = ms => Math.min(ms, ms >= 30_000 ? 5000 : 1000);
 const realLimit = AbortSignal.timeout;

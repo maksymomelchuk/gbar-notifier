@@ -201,6 +201,34 @@ describe('app', { concurrency: 8 }, () => {
     assert.equal(box.push.received.length, 1);
   });
 
+  check('no notification at night: what the app could not send before midnight comes at 6:00', async box => {
+    let app = await box.startApp();
+    await subscribedPhone(box, app);
+    await app.stop();
+    box.write({ newBookings: [booking(2, '2026-12-26')] }, '2026-12-25T21:55:10Z');
+    box.setClock('2026-12-25T23:00:00Z');
+    app = await box.startApp();
+    await sleep(3500);
+    assert.equal(box.push.received.length, 0);
+    box.setClock('2026-12-26T04:00:00Z');
+    assert.equal((await pushes(box, 1))[0].body, 'Клієнтка 2: сьогодні, 10:00');
+  });
+
+  check('the schedule says when GBar was last read, and until when that is fresh', async box => {
+    const app = await box.startApp();
+    const phone = await signedInPhone(box, app);
+    const [first, second] = Object.keys(box.days);
+    const other = box.require('app/dates.js').addDays(first, 5);
+    box.writer.record({ [first]: [], [second]: [] }, nothing, new Date('2026-12-25T10:25:00Z'));
+    box.writer.record({ [other]: [] }, nothing, new Date('2026-12-25T10:30:00Z'));
+    const { updatedAt, checks } = (await phone.get('/api/schedule')).json;
+    assert.equal(updatedAt, '2026-12-25T10:00:00.000Z');
+    assert.deepEqual(checks, {
+      near: { at: '2026-12-25T10:25:00.000Z', lateAt: '2026-12-25T10:55:00.000Z' },
+      others: { at: '2026-12-25T10:00:00.000Z', lateAt: '2026-12-25T11:30:00.000Z' },
+    });
+  });
+
   check('the 20:00 summary: once, up to date, also with no bookings', async box => {
     let app = await box.startApp();
     await subscribedPhone(box, app);

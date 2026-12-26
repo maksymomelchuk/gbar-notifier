@@ -2,7 +2,7 @@ import dotenv from "dotenv";
 import path from "path";
 dotenv.config({ path: path.resolve(__dirname, "..", ".env") });
 
-import GBarScraper from "./scraper";
+import GBarScraper, { upcomingDates } from "./scraper";
 import TelegramBot from "./telegram";
 import { loginAndGetCookies } from "./auth";
 import { BookingsByDate } from "./types";
@@ -88,7 +88,7 @@ async function test(): Promise<void> {
   console.log("\n5. Fetching next 7 days...");
   let allBookings: BookingsByDate | null = null;
   try {
-    allBookings = await scraper.fetchUpcomingBookings(7);
+    allBookings = await scraper.fetchDays(upcomingDates(7));
     for (const [date, bookings] of Object.entries(allBookings)) {
       if (bookings && bookings.length > 0) {
         console.log(`   ${date}: ${bookings.length} booking(s)`);

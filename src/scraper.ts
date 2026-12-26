@@ -4,8 +4,14 @@ import { addDays, kyivDate } from './app/dates';
 import { errorText } from './files';
 import { Booking, BookingsByDate, ScraperConfig, ConnectionTestResult } from './types';
 
+/** Today and the days after it. */
+export function upcomingDates(daysAhead: number, now: Date = new Date()): string[] {
+  return Array.from({ length: daysAhead + 1 }, (_, i) => addDays(kyivDate(now), i));
+}
+
 /** In the <title> of the bookings page, with or without a table on it. */
 const BOOKINGS_TITLE = 'Записи до мене';
+const CONNECTION_LIMIT_MS = 20_000;
 const DETAILS_LIMIT_MS = 10_000;
 const SALARY_LIMIT_MS = 30_000;
 
@@ -13,7 +19,7 @@ export default class GBarScraper {
   private baseUrl: string;
   private cookieString: string;
   private client: AxiosInstance;
-  /** The pages of the latest poll, for the one-time structure check. */
+  /** The pages of the current check, for the one-time structure check. */
   readonly pages = new Map<string, string>();
 
   constructor(config: ScraperConfig) {
@@ -119,20 +125,17 @@ export default class GBarScraper {
     return data.data;
   }
 
-  async fetchUpcomingBookings(daysAhead: number = 7): Promise<BookingsByDate> {
+  /** Null for a day that could not be read. Throws if that is every one of them. */
+  async fetchDays(dates: string[]): Promise<BookingsByDate> {
     const allBookings: BookingsByDate = {};
-    const today = kyivDate();
-    this.pages.clear();
     let lastError = '';
 
-    for (let i = 0; i <= daysAhead; i++) {
-      const dateStr = addDays(today, i);
-
+    for (const [i, dateStr] of dates.entries()) {
       try {
         const bookings = await this.fetchBookingsForDate(dateStr);
         allBookings[dateStr] = bookings;
 
-        if (i < daysAhead) {
+        if (i < dates.length - 1) {
           await new Promise(r => setTimeout(r, 500));
         }
       } catch (error) {
@@ -158,7 +161,7 @@ export default class GBarScraper {
   async testConnection(): Promise<ConnectionTestResult> {
     try {
       const today = kyivDate();
-      const response = await this.client.get(`/issue/master?date=${today}`);
+      const response = await this.client.get(`/issue/master?date=${today}`, { signal: AbortSignal.timeout(CONNECTION_LIMIT_MS) });
 
       if (response.data.includes('/login') || response.data.includes('Увійти')) {
         return { success: false, error: 'Session expired - need new cookies' };

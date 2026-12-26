@@ -1,4 +1,4 @@
-import { h, icon, plural } from './kit.js';
+import { h, icon, isLate, kyiv, plural, whenText } from './kit.js';
 import { showSchedule, openDay } from './schedule.js';
 import { showEarnings, refreshEarnings } from './earnings.js';
 
@@ -60,6 +60,9 @@ async function loadSchedule() {
   }
 }
 
+/** `now` is sent only by the preview, which may show a daytime hour at night. */
+const clockOffset = schedule => (schedule.now ? new Date(schedule.now) - Date.now() : 0);
+
 function savedSchedule() {
   try {
     return JSON.parse(localStorage.getItem(SAVED_KEY)) ?? undefined;
@@ -75,8 +78,7 @@ async function scheduleScreen() {
   const mine = ++turn;
   const draw = (schedule, status, onNoData = noDataScreen) => showSchedule(root, {
     schedule, status, onNoData,
-    // `now` is sent only by the preview, which may show a daytime hour at night.
-    offset: schedule.now ? new Date(schedule.now) - Date.now() : 0,
+    offset: clockOffset(schedule),
     onSettings: settingsScreen,
     onEarnings: schedule.hasEarnings && earningsScreen,
   });
@@ -257,10 +259,12 @@ async function run(action, done) {
   }
 }
 
+const row = (title, text, action) => h('div', { class: 'row' },
+  h('div', { class: 'grow' }, h('strong', {}, title), text && h('span', {}, text)), action);
+
 function settingsScreen() {
-  const row = (title, text, action) => h('div', { class: 'row' },
-    h('div', { class: 'grow' }, h('strong', {}, title), text && h('span', {}, text)), action);
   const button = (text, onclick, kind = 'small') => h('button', { class: kind, onclick }, text);
+  const lastCheck = h('section', { class: 'group last-check' });
 
   show(
     h('header', { class: 'top settings-top', 'data-screen': 'settings' },
@@ -272,6 +276,7 @@ function settingsScreen() {
         ? row('Увімкнені', 'Зміни одразу, підсумок о 20:00',
           button('Перевірити', () => run(device?.sendTest, () => toast('Пробне сповіщення надіслано'))))
         : row('Вимкнені', 'Ви не дізнаєтесь про нові записи', button('Увімкнути', () => notificationsScreen()))),
+    lastCheck,
     h('section', { class: 'group' },
       h('h2', {}, 'Віджет'),
       row('Скрипт для Scriptable', 'Вставте його в застосунок Scriptable',
@@ -285,6 +290,31 @@ function settingsScreen() {
         'Сповіщення сюди більше не надходитимуть. Щоб увійти знову, потрібен пароль.', 'Вийти', () => run(device?.signOut, signedOut)), 'row link'),
       button('Вийти на всіх телефонах', () => confirmSheet('Вийти на всіх телефонах?',
         'На кожному телефоні доведеться знову ввести пароль і увімкнути сповіщення.', 'Вийти всюди', () => run(device?.signOutEverywhere, signedOut)), 'row link danger')));
+  fillLastCheck(lastCheck);
+}
+
+/** When GBar was last read: what the phone has saved at once, then what the server says. */
+async function fillLastCheck(section) {
+  const mine = turn;
+  const draw = ({ schedule, status } = {}) => {
+    const now = new Date(Date.now() + (schedule ? clockOffset(schedule) : 0));
+    const { near, others } = schedule?.checks ?? {};
+    const time = check => h('span', {}, check ? whenText(check.at, kyiv(now).date) : '–');
+    section.replaceChildren(
+      h('h2', {}, 'Остання перевірка GBar'),
+      row('Сьогодні й завтра', undefined, time(near)),
+      row('Решта днів', undefined, time(others)),
+      h('p', { class: 'hint' },
+        status === 'offline' && h('strong', {}, 'Немає звʼязку, час може бути не останній. '),
+        status === 'fresh' && isLate(schedule, now) && h('strong', {}, 'GBar не відповідає. '),
+        // The times are in src/check-times.ts.
+        'Перевіряємо кожні 5 хвилин, решту днів кожні пів години. З 00:00 до 06:00 перерва.'));
+  };
+  draw(PREVIEW ? undefined : { schedule: savedSchedule() });
+  const answer = await loadSchedule();
+  if (turn !== mine) return;
+  if (answer.signedOut) return signInScreen();
+  draw({ status: 'offline', ...answer });
 }
 
 function signedOut() {
@@ -317,6 +347,8 @@ const previewScreens = {
   'notifications-denied': notificationsDeniedScreen,
   settings: settingsScreen,
   'settings-off': settingsScreen,
+  'settings-night': settingsScreen,
+  'settings-late': settingsScreen,
 };
 
 function start() {
@@ -348,6 +380,8 @@ function start() {
     if (isSchedule() && Date.now() - hiddenAt > TODAY_AGAIN_AFTER_MIN * 60_000) openDay();
     refresh();
     refreshEarnings();
+    const lastCheck = root.querySelector('.last-check');
+    if (lastCheck) fillLastCheck(lastCheck);
   });
   device.start({ refresh, openBooking, onSubscription });
   const target = device.targetOf(location.href);

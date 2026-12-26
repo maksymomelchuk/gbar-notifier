@@ -37,6 +37,23 @@ ls -l data                    # schedule.json has appeared
 
 Maksym's test chat gets one message, "Перевірка сторінки GBar", with the column titles and one masked row. It is sent once per server. The line "Днів без таблиці" is information only: a bookings page without a table counts as a day without bookings.
 
+When GBar is read (Kyiv time; all the times are in `src/check-times.ts`):
+
+| When | What | Requests a day |
+|---|---|---|
+| 06:00 to 23:55, every 5 minutes | today and tomorrow | 432 |
+| 06:00 to 23:30, at :00 and :30 | the other 6 days, in the same check | 216 |
+| 03:00 | one page, only to keep the session | 1 |
+| after a check | services, about one for each booking, and the earnings once an evening | about 20 |
+
+That is about 670 a day. It was about 2,330 when every check read all 8 days around the clock.
+
+- A start reads all days at once. The check of 20:00 is also the one for the evening summary.
+- A day that could not be read, or is suddenly empty, is read again 5 minutes later. If a known booking is gone from today or tomorrow, the same check reads the other days too: it may have been moved there, and that is not a cancellation.
+- From 00:00 to 06:00 there are no checks, no logins and no notifications. What changes in GBar meanwhile is announced at 06:00. A start at night reads one page to test the connection and then waits for 06:00.
+- GBar forgets a session 6 hours after the last request, and a new login sends a message to the account owner. The page at 03:00 prevents that. If it fails, there is one more attempt at 03:30. It never logs in and never alerts: `pm2 logs gbar-notifier | grep Night`.
+- "GBar не відповідає" appears in the app when today or tomorrow has not been read for 30 minutes, or another day for an hour and a half. The night doesn't count: after it the time starts again at 06:00. The settings in the app show when both groups were last read.
+
 How a page is judged: the title must contain "Записи до мене" and the page must be complete, otherwise that day counts as not read and keeps its last known bookings. When one day loses two or more bookings at once, or the whole week goes empty, it is announced only after a second check, about 5 minutes later.
 
 After 5 failed checks in a row Maksym's test chat gets "Помилка скрапера" with the reason, then at most one more every 6 hours, and "GBar знову читається" when it is over. If it says the page title is different, open the bookings list in GBar. If the list works there, GBar has renamed the page: change `BOOKINGS_TITLE` in `src/scraper.ts`.

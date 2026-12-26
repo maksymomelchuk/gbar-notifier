@@ -22,9 +22,18 @@ export interface ScheduleDay {
   bookings: ScheduleBooking[];
 }
 
+export interface LastCheck {
+  /** When these days were last read successfully (ISO instant). The oldest of them decides. */
+  at: string;
+  /** Not read again by then: a check that should have happened didn't. */
+  lateAt: string;
+}
+
 export interface Schedule {
-  /** When GBar was last read successfully (ISO instant). */
+  /** When the day that was read longest ago was read (ISO instant). */
   updatedAt: string;
+  /** Today and tomorrow are read more often than the other days. Missing if none of these days was read yet. */
+  checks: { near?: LastCheck; others?: LastCheck };
   /** Today and the next 7 days, in order. */
   days: ScheduleDay[];
 }

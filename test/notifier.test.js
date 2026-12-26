@@ -115,38 +115,22 @@ describe('notifier', { concurrency: 8 }, () => {
     assert.deepEqual(kinds(box), ['new 7']);
   });
 
-  check('a change found only by the 20:00 summary is announced', { now: '2026-12-25T17:56:00Z' }, async box => {
-    const notifier = await box.startNotifier({ POLL_INTERVAL_MINUTES: '7' });
-    box.gbar.days['2026-12-28'] = [];
-    // The poll of 20:00 comes first (minute 0), so the change appears while it is running.
-    box.gbar.days['2026-12-28'] = [booking(3)];
-    let asked = 0;
-    box.gbar.page = date => {
-      if (date === '2026-12-28' && ++asked === 2) box.gbar.days[date] = [booking(3), booking(8)];
-      return undefined;
-    };
-    await box.poll(notifier, '2026-12-25T18:00:00Z', /Evening summary sent/);
-    assert.equal(box.telegram.to('hers').filter(text => text.includes('Нові записи')).length, 1);
-    assert.deepEqual(kinds(box), ['new 8']);
-  });
-
-  for (const [season, midnight, before, today, last] of [
-    ['winter', '2026-12-25T22:00:00Z', '2026-12-25', '2026-12-26', '2027-01-02'],
-    ['summer', '2027-06-30T21:00:00Z', '2027-06-30', '2027-07-01', '2027-07-08'],
+  for (const [season, morning, before, today, last] of [
+    ['winter', '2026-12-26T04:00:00Z', '2026-12-25', '2026-12-26', '2027-01-02'],
+    ['summer', '2027-07-01T03:00:00Z', '2027-06-30', '2027-07-01', '2027-07-08'],
   ]) {
-    check(`at midnight in ${season} the window moves with Kyiv time`, { now: `${midnight.slice(0, 10)}T20:56:00Z` }, async box => {
+    check(`in the morning in ${season} the window has moved with Kyiv time`, { now: `${before}T20:51:00Z` }, async box => {
       box.gbar.days = { [before]: [booking(1)], [today]: [booking(2)], [last]: [booking(9)] };
-      box.setClock(new Date(Date.parse(midnight) - 4 * 60_000).toISOString());
       const notifier = await box.startNotifier();
       assert.equal(box.gbar.asked.at(0), before);
       box.gbar.asked.length = 0;
-      await box.poll(notifier, midnight);
+      await box.poll(notifier, morning);
       assert.deepEqual([box.gbar.asked.at(0), box.gbar.asked.at(-1)], [today, last]);
       assert.deepEqual(box.telegram.to('hers'), []);
       assert.deepEqual(Object.keys(box.readData('schedule.json').days).sort().at(0), today);
 
       box.gbar.days[last].push(booking(10));
-      await box.poll(notifier, new Date(Date.parse(midnight) + 5 * 60_000).toISOString());
+      await box.poll(notifier, new Date(Date.parse(morning) + 30 * 60_000).toISOString());
       assert.deepEqual(kinds(box), ['new 10']);
     });
   }
@@ -188,14 +172,14 @@ describe('notifier', { concurrency: 8 }, () => {
 
     // The last booking of a day is cancelled: announced at once.
     box.gbar.days[monday] = [];
-    await box.poll(notifier, '2026-12-25T10:05:00Z');
+    await box.poll(notifier, '2026-12-25T10:30:00Z');
     assert.deepEqual(kinds(box), ['cancelled 3']);
     assert.deepEqual(box.readData('schedule.json').days[monday].bookings, []);
     assert.equal(box.telegram.to('hers').length, 1);
 
     // The first booking on a day that had no table is new.
     box.gbar.days['2026-12-26'] = [booking(6)];
-    await box.poll(notifier, '2026-12-25T10:10:00Z');
+    await box.poll(notifier, '2026-12-25T10:35:00Z');
     assert.deepEqual(kinds(box), ['cancelled 3', 'new 6']);
   });
 
@@ -204,7 +188,7 @@ describe('notifier', { concurrency: 8 }, () => {
     const pages = [{ ...NO_TABLE, end: '' }, { ...NO_TABLE, title: 'Технічні роботи' }, { ...NO_TABLE, title: '' }, { end: '' }];
     for (const [i, page] of pages.entries()) {
       box.gbar.page = date => (date === '2026-12-28' ? page : undefined);
-      await box.poll(notifier, `2026-12-25T10:${10 + i * 5}:00Z`);
+      await box.poll(notifier, `2026-12-25T10:${30 + i * 5}:00Z`);
       assert.ok(box.readData('schedule.json').days['2026-12-28'].readAt < '2026-12-25T10:04');
     }
     assert.deepEqual(kinds(box), []);
@@ -232,23 +216,13 @@ describe('notifier', { concurrency: 8 }, () => {
     assert.deepEqual(box.readData('schedule.json').days[FRIDAY].bookings, []);
   });
 
-  check('the poll and the summary of 20:00 are not two looks', { now: '2026-12-25T17:56:00Z' }, async box => {
+  check('the check of 20:00 with its summary is one look, not two', { now: '2026-12-25T17:56:00Z' }, async box => {
     const notifier = await box.startNotifier();
     box.gbar.page = () => NO_TABLE;
     await box.poll(notifier, '2026-12-25T18:00:00Z', /Evening summary skipped/);
     assert.deepEqual(box.telegram.to('hers'), []);
     await box.poll(notifier, '2026-12-25T18:05:00Z');
     assert.deepEqual(kinds(box), ['cancelled 1', 'cancelled 2', 'cancelled 3']);
-  });
-
-  check('a second look counts only a few minutes later', { now: '2026-12-25T10:01:00Z' }, async box => {
-    const notifier = await box.startNotifier({ POLL_INTERVAL_MINUTES: '2' });
-    box.gbar.page = () => NO_TABLE;
-    await box.poll(notifier, '2026-12-25T10:04:00Z');
-    await box.poll(notifier, '2026-12-25T10:06:00Z');
-    assert.deepEqual(kinds(box), []);
-    await box.poll(notifier, '2026-12-25T10:10:00Z');
-    assert.equal(kinds(box).length, 3);
   });
 
   check('Telegram or GBar never answering does not stop the checks', {}, async box => {
@@ -428,7 +402,7 @@ describe('notifier', { concurrency: 8 }, () => {
     box.gbar.salaryPage = undefined;
     await box.poll(notifier, '2026-12-25T18:30:00Z', earningsDone);
     assert.equal(box.readData('earnings.json').rows.length, 2);
-    for (const time of ['25T18:35', '25T19:00', '25T21:55', '25T22:00', '25T22:05', '26T10:00', '26T17:55']) {
+    for (const time of ['25T18:35', '25T19:00', '25T21:55', '26T04:00', '26T04:05', '26T10:00', '26T17:55']) {
       await box.poll(notifier, `2026-12-${time}:00Z`);
     }
     assert.equal(box.gbar.salaryAsked.length, 3);
@@ -492,7 +466,7 @@ describe('notifier', { concurrency: 8 }, () => {
         await box.poll(notifier, `2026-12-25T${time}:00Z`, new RegExp(`attempt ${i + 1} of 3`));
         await box.poll(notifier, `2026-12-25T${time.slice(0, 3)}${Number(time.slice(3)) + 10}:00Z`);
       }
-      for (const time of ['25T19:30', '25T22:30', '26T10:00']) await box.poll(notifier, `2026-12-${time}:00Z`);
+      for (const time of ['25T19:30', '26T04:30', '26T10:00']) await box.poll(notifier, `2026-12-${time}:00Z`);
       assert.equal(box.gbar.salaryAsked.length, 4);
       assert.deepEqual(box.readData('earnings.json'), before);
       assert.deepEqual(earningsAlerts(box), []);
@@ -545,8 +519,8 @@ describe('notifier', { concurrency: 8 }, () => {
     fs.writeFileSync(box.data('earnings.json'), JSON.stringify({ readAt: '2026-12-30T18:00:05Z', rows: [] }));
     const notifier = await box.startNotifier();
     await box.poll(notifier, '2026-12-31T18:00:00Z', earningsDone);
-    await box.poll(notifier, '2026-12-31T22:00:00Z');
-    await box.poll(notifier, '2026-12-31T22:05:00Z');
+    await box.poll(notifier, '2027-01-01T04:00:00Z');
+    await box.poll(notifier, '2027-01-01T04:05:00Z');
     await box.poll(notifier, '2027-01-01T18:00:00Z', earningsDone);
     assert.deepEqual(box.gbar.salaryAsked, ['2026-11-01 2026-12-31', '2026-12-01 2027-01-01']);
     assert.deepEqual(box.readData('earnings.json').rows.map(row => row.date), ['2026-12-01', '2026-12-31', '2027-01-01']);

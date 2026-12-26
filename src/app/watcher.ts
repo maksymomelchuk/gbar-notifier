@@ -1,5 +1,6 @@
 import fs from 'fs';
 import { errorText, readJson } from '../files';
+import { isNight, SUMMARY_AT } from '../check-times';
 import { SCHEDULE_FILE, ScheduleFile } from '../schedule-file';
 import { kyivDate, kyivInstant, kyivTime } from './dates';
 import { changesMessage, Message, summaryMessage } from './messages';
@@ -30,6 +31,8 @@ export class Watcher {
   }
 
   tick(): void {
+    // Nothing is found at night; this is for what was found just before, while the app was not running.
+    if (isNight(new Date())) return;
     this.load();
     this.announceChanges();
     this.sendSummary();
@@ -67,11 +70,12 @@ export class Watcher {
     const now = new Date();
     const today = kyivDate(now);
     const time = kyivTime(now);
-    if (time < '20:00' || time >= '22:00' || data.lastSummary === today) return;
+    if (time < SUMMARY_AT || time >= '22:00' || data.lastSummary === today) return;
 
     // The notifier reads GBar at 20:00 too. Give it a moment, so the summary is up to date.
     const schedule = this.schedule();
-    const fresh = schedule && Date.parse(schedule.updatedAt) >= kyivInstant(today, '20:00').getTime();
+    const readAt = schedule?.checks.near?.at;
+    const fresh = readAt && new Date(readAt) >= kyivInstant(today, SUMMARY_AT);
     if (!fresh && time < '20:02') return;
 
     data.lastSummary = today;
